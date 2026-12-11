@@ -4,8 +4,7 @@ on:
   push:
     branches: [main]
     paths:
-      - "app/page.tsx"
-      - "app/globals.css"
+      - "app/**"
       - "github-pages/**"
       - "package.json"
       - ".github/workflows/deploy-pages.yml"
