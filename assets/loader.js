@@ -1,5 +1,5 @@
 const parts = Array.from({ length: 7 }, (_, index) =>
-  `/jizhang/parts/app-${String(index + 1).padStart(2, "0")}.txt`,
+  `/jizhang/parts/app-${String(index + 1).padStart(2, "0")}.txt?v=2`,
 );
 
 try {
