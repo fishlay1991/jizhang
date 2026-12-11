@@ -1,0 +1,432 @@
+"use client";
+
+import { FormEvent, useEffect, useMemo, useState } from "react";
+
+type ItemCategory = "食材" | "日用" | "其他";
+type ItemStatus = "active" | "finished";
+type View = "today" | "items" | "ledger";
+type LedgerTab = "records" | "settled" | "bills";
+type Panel = "item" | "record" | "bill" | null;
+
+type StockItem = {
+  id: string;
+  name: string;
+  amount: number;
+  category: ItemCategory;
+  useCount: number;
+  status: ItemStatus;
+  createdAt: string;
+  finishedAt?: string;
+};
+
+type UseRecord = { id: string; title: string; itemIds: string[]; date: string };
+type UtilityBill = { id: string; name: string; amount: number; days: number; date: string };
+type SavedData = { items: StockItem[]; records: UseRecord[]; bills: UtilityBill[] };
+
+const STORAGE_KEY = "tantan-inventory-v2";
+
+const initialData: SavedData = {
+  items: [],
+  records: [],
+  bills: [],
+};
+
+function money(value: number) {
+  return new Intl.NumberFormat("zh-CN", { style: "currency", currency: "CNY", minimumFractionDigits: 2 }).format(value);
+}
+
+function today() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function categoryClass(category: ItemCategory) {
+  return category === "食材" ? "food" : category === "日用" ? "daily" : "other";
+}
+
+export default function Home() {
+  const [data, setData] = useState<SavedData>(initialData);
+  const [ready, setReady] = useState(false);
+  const [view, setView] = useState<View>("today");
+  const [ledgerTab, setLedgerTab] = useState<LedgerTab>("records");
+  const [panel, setPanel] = useState<Panel>(null);
+
+  const [itemName, setItemName] = useState("");
+  const [itemAmount, setItemAmount] = useState("");
+  const [itemCategory, setItemCategory] = useState<ItemCategory>("食材");
+  const [recordTitle, setRecordTitle] = useState("今天这顿");
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [finishIds, setFinishIds] = useState<string[]>([]);
+  const [billName, setBillName] = useState("");
+  const [billAmount, setBillAmount] = useState("");
+  const [billDays, setBillDays] = useState("30");
+
+  useEffect(() => {
+    const saved = window.localStorage.getItem(STORAGE_KEY);
+    if (saved) {
+      try { setData(JSON.parse(saved) as SavedData); } catch { setData(initialData); }
+    }
+    setReady(true);
+  }, []);
+
+  useEffect(() => {
+    if (ready) window.localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+  }, [data, ready]);
+
+  const activeItems = useMemo(() => data.items.filter((item) => item.status === "active"), [data.items]);
+  const finishedItems = useMemo(() => data.items.filter((item) => item.status === "finished"), [data.items]);
+  const activeValue = activeItems.reduce((sum, item) => sum + item.amount, 0);
+  const settledValue = finishedItems.reduce((sum, item) => sum + item.amount, 0);
+  const dailyBills = data.bills.reduce((sum, bill) => sum + bill.amount / bill.days, 0);
+
+  function openPanel(nextPanel: Exclude<Panel, null>) {
+    if (nextPanel === "record") {
+      setSelectedIds([]);
+      setFinishIds([]);
+      setRecordTitle("今天这顿");
+    }
+    setPanel(nextPanel);
+  }
+
+  function addItem(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const amount = Number(itemAmount);
+    if (!itemName.trim() || amount <= 0) return;
+    const next: StockItem = {
+      id: `item-${Date.now()}`,
+      name: itemName.trim(),
+      amount,
+      category: itemCategory,
+      useCount: 0,
+      status: "active",
+      createdAt: today(),
+    };
+    setData((current) => ({ ...current, items: [next, ...current.items] }));
+    setItemName("");
+    setItemAmount("");
+    setItemCategory("食材");
+    setPanel(null);
+    setView("items");
+  }
+
+  function toggleSelected(id: string) {
+    setSelectedIds((current) => current.includes(id) ? current.filter((value) => value !== id) : [...current, id]);
+    if (selectedIds.includes(id)) setFinishIds((current) => current.filter((value) => value !== id));
+  }
+
+  function toggleFinished(id: string) {
+    setFinishIds((current) => current.includes(id) ? current.filter((value) => value !== id) : [...current, id]);
+  }
+
+  function saveRecord(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (selectedIds.length === 0) return;
+    const recordDate = today();
+    setData((current) => ({
+      ...current,
+      items: current.items.map((item) => selectedIds.includes(item.id)
+        ? {
+            ...item,
+            useCount: item.useCount + 1,
+            status: finishIds.includes(item.id) ? "finished" : item.status,
+            finishedAt: finishIds.includes(item.id) ? recordDate : item.finishedAt,
+          }
+        : item),
+      records: [{ id: `record-${Date.now()}`, title: recordTitle.trim() || "一次使用", itemIds: selectedIds, date: recordDate }, ...current.records],
+    }));
+    setPanel(null);
+    setView("today");
+  }
+
+  function quickUse(id: string) {
+    setData((current) => ({
+      ...current,
+      items: current.items.map((item) => item.id === id ? { ...item, useCount: item.useCount + 1 } : item),
+      records: [{ id: `record-${Date.now()}`, title: "单独使用", itemIds: [id], date: today() }, ...current.records],
+    }));
+  }
+
+  function finishItem(id: string) {
+    setData((current) => ({
+      ...current,
+      items: current.items.map((item) => item.id === id
+        ? { ...item, status: "finished", useCount: Math.max(1, item.useCount), finishedAt: today() }
+        : item),
+    }));
+  }
+
+  function addBill(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const amount = Number(billAmount);
+    const days = Math.max(1, Math.round(Number(billDays)));
+    if (!billName.trim() || amount <= 0 || !days) return;
+    setData((current) => ({
+      ...current,
+      bills: [{ id: `bill-${Date.now()}`, name: billName.trim(), amount, days, date: today() }, ...current.bills],
+    }));
+    setBillName("");
+    setBillAmount("");
+    setBillDays("30");
+    setPanel(null);
+    setView("ledger");
+    setLedgerTab("bills");
+  }
+
+  function itemById(id: string) {
+    return data.items.find((item) => item.id === id);
+  }
+
+  function navigate(nextView: View) {
+    setView(nextView);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  return (
+    <main className="app-shell">
+      <aside className="sidebar">
+        <button className="brand" type="button" onClick={() => navigate("today")} aria-label="摊摊首页">
+          <span className="brand-mark">摊</span>
+          <span><b>摊摊</b><small>用过才算</small></span>
+        </button>
+
+        <nav className="side-nav" aria-label="主要功能">
+          <button className={view === "today" ? "active" : ""} type="button" onClick={() => navigate("today")}><span>⌂</span><b>此刻</b></button>
+          <button className={view === "items" ? "active" : ""} type="button" onClick={() => navigate("items")}><span>□</span><b>手边</b><em>{activeItems.length}</em></button>
+          <button className={view === "ledger" ? "active" : ""} type="button" onClick={() => navigate("ledger")}><span>≡</span><b>账页</b></button>
+        </nav>
+
+        <button className="side-primary" type="button" onClick={() => openPanel("record")}><span>＋</span>记一回</button>
+
+        <div className="side-note">
+          <span>今日小计</span>
+          <strong>{money(dailyBills)}</strong>
+          <small>水电等周期开销 / 天</small>
+        </div>
+      </aside>
+
+      <section className="app-stage">
+        <header className="app-header">
+          <div>
+            <p>{view === "today" ? "今天也算得明白" : view === "items" ? "还在慢慢使用" : "每一笔都有去处"}</p>
+            <h1>{view === "today" ? "此刻" : view === "items" ? "手边" : "账页"}</h1>
+          </div>
+          <div className="header-tools">
+            <button className="quiet-action" type="button" onClick={() => openPanel("item")}>＋ 添东西</button>
+            <button className="avatar" type="button" aria-label="本机数据">本机</button>
+          </div>
+        </header>
+
+        <div className="view-frame" key={view}>
+          {view === "today" && (
+            <div className="today-view">
+              <section className="welcome-card">
+                <div>
+                  <span className="eyebrow">随用随记 · 用完再算</span>
+                  <h2>不用猜能用几次，<br />每次用到就勾一下。</h2>
+                  <p>等东西真正用完，再按实际使用次数平分成本。</p>
+                  <button type="button" onClick={() => openPanel("record")}><span>✓</span>勾选这次用到的</button>
+                </div>
+                <div className="welcome-figure" aria-hidden="true">
+                  <span>{activeItems.length}</span>
+                  <small>样正在使用</small>
+                  <i /><i /><i />
+                </div>
+              </section>
+
+              <section className="metric-grid" aria-label="记账概况">
+                <article><span>尚未结算</span><strong>{money(activeValue)}</strong><small>{activeItems.length} 样东西还在用</small></article>
+                <article><span>已经算清</span><strong>{money(settledValue)}</strong><small>{finishedItems.length} 样已归档</small></article>
+                <article><span>日常固定开销</span><strong>{money(dailyBills)}</strong><small>平均每天</small></article>
+              </section>
+
+              <section className="split-grid">
+                <article className="surface-card now-card">
+                  <div className="card-heading">
+                    <div><span>正在使用</span><h3>最近在手</h3></div>
+                    <button type="button" onClick={() => navigate("items")}>查看全部</button>
+                  </div>
+                  <div className="compact-list">
+                    {activeItems.slice(0, 4).map((item) => (
+                      <div key={item.id}>
+                        <span className={`item-glyph ${categoryClass(item.category)}`}>{item.name.slice(0, 1)}</span>
+                        <p><b>{item.name}</b><small>{item.category} · 已用 {item.useCount} 次</small></p>
+                        <button type="button" onClick={() => quickUse(item.id)}>＋1 次</button>
+                      </div>
+                    ))}
+                  </div>
+                </article>
+
+                <article className="surface-card recent-card">
+                  <div className="card-heading"><div><span>最近留下</span><h3>使用手记</h3></div></div>
+                  <div className="mini-timeline">
+                    {data.records.slice(0, 3).map((record) => (
+                      <div key={record.id}>
+                        <i />
+                        <p><b>{record.title}</b><small>{record.itemIds.map((id) => itemById(id)?.name).filter(Boolean).join("、")}</small></p>
+                        <time>{record.date.slice(5).replace("-", ".")}</time>
+                      </div>
+                    ))}
+                  </div>
+                </article>
+              </section>
+            </div>
+          )}
+
+          {view === "items" && (
+            <div className="items-view">
+              <section className="view-intro">
+                <div><span>留在这里，直到真正用完</span><h2>不知道会用几次，也没关系。</h2><p>每次使用只要点一下；最后一次选择“用完结算”。</p></div>
+                <button type="button" onClick={() => openPanel("item")}>＋ 放进手边</button>
+              </section>
+
+              <div className="inventory-grid">
+                {activeItems.map((item) => (
+                  <article className="inventory-card" key={item.id}>
+                    <div className="inventory-top">
+                      <span className={`item-glyph large ${categoryClass(item.category)}`}>{item.name.slice(0, 1)}</span>
+                      <span className="pending-tag">还在使用</span>
+                    </div>
+                    <span className="category-label">{item.category}</span>
+                    <h3>{item.name}</h3>
+                    <div className="item-value"><strong>{money(item.amount)}</strong><span>已记录 {item.useCount} 次</span></div>
+                    <div className="provisional">
+                      <span>如果现在用完</span>
+                      <b>{item.useCount > 0 ? `${money(item.amount / item.useCount)} / 次` : "还没有使用记录"}</b>
+                    </div>
+                    <div className="card-actions">
+                      <button type="button" onClick={() => quickUse(item.id)}>这次用了</button>
+                      <button type="button" onClick={() => finishItem(item.id)}>用完结算</button>
+                    </div>
+                  </article>
+                ))}
+                {activeItems.length === 0 && <div className="empty-card"><span>○</span><b>手边暂时是空的</b><small>添一件东西，就可以开始记录每次使用。</small></div>}
+              </div>
+            </div>
+          )}
+
+          {view === "ledger" && (
+            <div className="ledger-view">
+              <section className="ledger-summary">
+                <div><span>全部已算清</span><strong>{money(settledValue)}</strong></div>
+                <div><span>留下的使用记录</span><strong>{data.records.length}<small> 回</small></strong></div>
+                <div><span>固定开销 / 天</span><strong>{money(dailyBills)}</strong></div>
+              </section>
+
+              <div className="segmented" role="tablist" aria-label="账页分类">
+                <button className={ledgerTab === "records" ? "active" : ""} role="tab" type="button" onClick={() => setLedgerTab("records")}>使用手记</button>
+                <button className={ledgerTab === "settled" ? "active" : ""} role="tab" type="button" onClick={() => setLedgerTab("settled")}>算清的</button>
+                <button className={ledgerTab === "bills" ? "active" : ""} role="tab" type="button" onClick={() => setLedgerTab("bills")}>水电日常</button>
+              </div>
+
+              {ledgerTab === "records" && (
+                <section className="ledger-list">
+                  {data.records.map((record) => (
+                    <article key={record.id}>
+                      <time>{record.date.slice(5).replace("-", "月")}日</time>
+                      <div><h3>{record.title}</h3><p>{record.itemIds.map((id) => itemById(id)?.name).filter(Boolean).join("、") || "物品已移除"}</p></div>
+                      <span>{record.itemIds.length} 样</span>
+                    </article>
+                  ))}
+                </section>
+              )}
+
+              {ledgerTab === "settled" && (
+                <section className="ledger-list settled-list">
+                  {finishedItems.map((item) => (
+                    <article key={item.id}>
+                      <span className="settled-check">✓</span>
+                      <div><h3>{item.name}</h3><p>{money(item.amount)} ÷ {item.useCount} 次</p></div>
+                      <strong>{money(item.amount / Math.max(1, item.useCount))}<small>/次</small></strong>
+                    </article>
+                  ))}
+                  {finishedItems.length === 0 && <div className="empty-card"><span>✓</span><b>还没有算清的物品</b><small>用完结算后，结果会出现在这里。</small></div>}
+                </section>
+              )}
+
+              {ledgerTab === "bills" && (
+                <section className="bill-panel">
+                  <div className="bill-panel-head"><p>水费、电费、燃气等按账期天数平均。</p><button type="button" onClick={() => openPanel("bill")}>＋ 添账单</button></div>
+                  <div className="bill-grid">
+                    {data.bills.map((bill) => (
+                      <article key={bill.id}>
+                        <span className="bill-mark">账</span>
+                        <div><small>{bill.days} 天账期</small><h3>{bill.name}</h3><p>{money(bill.amount)} ÷ {bill.days} 天</p></div>
+                        <strong>{money(bill.amount / bill.days)}<small>/天</small></strong>
+                      </article>
+                    ))}
+                  </div>
+                </section>
+              )}
+            </div>
+          )}
+        </div>
+      </section>
+
+      <nav className="bottom-nav" aria-label="手机端主要功能">
+        <button className={view === "today" ? "active" : ""} type="button" onClick={() => navigate("today")}><span>⌂</span><b>此刻</b></button>
+        <button className={view === "items" ? "active" : ""} type="button" onClick={() => navigate("items")}><span>□</span><b>手边</b></button>
+        <button className="record-fab" type="button" onClick={() => openPanel("record")}><span>＋</span><b>记一回</b></button>
+        <button className={view === "ledger" ? "active" : ""} type="button" onClick={() => navigate("ledger")}><span>≡</span><b>账页</b></button>
+      </nav>
+
+      {panel && (
+        <div className="modal-backdrop" role="presentation" onMouseDown={() => setPanel(null)}>
+          <section className="form-panel" role="dialog" aria-modal="true" aria-labelledby="panel-title" onMouseDown={(event) => event.stopPropagation()}>
+            <div className="form-header">
+              <div><p>{panel === "item" ? "放进手边" : panel === "record" ? "留下一次使用" : "按天慢慢分"}</p><h2 id="panel-title">{panel === "item" ? "添一件东西" : panel === "record" ? "记一回" : "添一张账单"}</h2></div>
+              <button type="button" onClick={() => setPanel(null)} aria-label="关闭">×</button>
+            </div>
+
+            {panel === "item" && (
+              <form onSubmit={addItem}>
+                <label><span>东西叫什么</span><input autoFocus value={itemName} onChange={(event) => setItemName(event.target.value)} placeholder="例如：娃娃菜" required /></label>
+                <div className="field-row">
+                  <label><span>买了多少钱</span><div className="input-with-unit"><i>¥</i><input type="number" inputMode="decimal" min="0.01" step="0.01" value={itemAmount} onChange={(event) => setItemAmount(event.target.value)} placeholder="0.00" required /></div></label>
+                  <label><span>放在哪一类</span><select value={itemCategory} onChange={(event) => setItemCategory(event.target.value as ItemCategory)}><option>食材</option><option>日用</option><option>其他</option></select></label>
+                </div>
+                <div className="form-tip"><b>先不用填写使用次数</b><span>以后每次用到时再勾选，真正用完后才会算出每次成本。</span></div>
+                <button className="submit-button" type="submit">放进手边</button>
+              </form>
+            )}
+
+            {panel === "record" && (
+              <form onSubmit={saveRecord}>
+                <label><span>这次是什么</span><input value={recordTitle} onChange={(event) => setRecordTitle(event.target.value)} placeholder="例如：今天晚饭" /></label>
+                <fieldset>
+                  <legend>勾选这次用到的东西</legend>
+                  <div className="check-list">
+                    {activeItems.map((item) => {
+                      const checked = selectedIds.includes(item.id);
+                      return (
+                        <div className={`check-row ${checked ? "checked" : ""}`} key={item.id}>
+                          <button type="button" className="item-check" onClick={() => toggleSelected(item.id)} aria-pressed={checked}>
+                            <span>{checked ? "✓" : ""}</span><b>{item.name}</b><small>已经用过 {item.useCount} 次</small>
+                          </button>
+                          {checked && <label className="finish-check"><input type="checkbox" checked={finishIds.includes(item.id)} onChange={() => toggleFinished(item.id)} /> 这次正好用完</label>}
+                        </div>
+                      );
+                    })}
+                    {activeItems.length === 0 && <p className="no-items">手边还没有东西，请先添一件。</p>}
+                  </div>
+                </fieldset>
+                <div className="form-tip"><b>只有真正用完才勾“这次正好用完”</b><span>保存后会按最终使用次数结算，并放到账页里。</span></div>
+                <button className="submit-button" type="submit" disabled={selectedIds.length === 0}>保存这一次</button>
+              </form>
+            )}
+
+            {panel === "bill" && (
+              <form onSubmit={addBill}>
+                <label><span>账单名称</span><input autoFocus value={billName} onChange={(event) => setBillName(event.target.value)} placeholder="例如：12月电费" required /></label>
+                <div className="field-row">
+                  <label><span>一共多少钱</span><div className="input-with-unit"><i>¥</i><input type="number" inputMode="decimal" min="0.01" step="0.01" value={billAmount} onChange={(event) => setBillAmount(event.target.value)} placeholder="0.00" required /></div></label>
+                  <label><span>这一期多少天</span><div className="input-with-unit right-unit"><input type="number" inputMode="numeric" min="1" step="1" value={billDays} onChange={(event) => setBillDays(event.target.value)} required /><i>天</i></div></label>
+                </div>
+                <div className="bill-preview"><span>平均每天</span><strong>{Number(billAmount) > 0 && Number(billDays) > 0 ? money(Number(billAmount) / Number(billDays)) : "¥0.00"}</strong></div>
+                <button className="submit-button" type="submit">保存这张账单</button>
+              </form>
+            )}
+          </section>
+        </div>
+      )}
+    </main>
+  );
+}
