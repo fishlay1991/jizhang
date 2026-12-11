@@ -13,6 +13,8 @@ type StockItem = {
   name: string;
   amount: number;
   category: ItemCategory;
+  spec?: string;
+  source?: string;
   useCount: number;
   status: ItemStatus;
   createdAt: string;
@@ -24,9 +26,57 @@ type UtilityBill = { id: string; name: string; amount: number; days: number; dat
 type SavedData = { items: StockItem[]; records: UseRecord[]; bills: UtilityBill[] };
 
 const STORAGE_KEY = "tantan-inventory-v2";
+const ORDER_SEED_KEY = "tantan-order-seed-20261211";
+
+const sampleOrderItems: StockItem[] = [
+  {
+    id: "order-20261211-meat-buns",
+    name: "鲜汁大肉包（8只）",
+    amount: 9.9,
+    category: "食材",
+    spec: "640g · 1袋",
+    source: "线上订单",
+    useCount: 0,
+    status: "active",
+    createdAt: "2026-12-11",
+  },
+  {
+    id: "order-20261211-grain-buns",
+    name: "多多五谷丰登馒头",
+    amount: 12.9,
+    category: "食材",
+    spec: "200g · 1份",
+    source: "线上订单",
+    useCount: 0,
+    status: "active",
+    createdAt: "2026-12-11",
+  },
+  {
+    id: "order-20261211-hotpot-vegetables",
+    name: "麻辣烫涮菜组合",
+    amount: 3.55,
+    category: "食材",
+    spec: "400g · 1份",
+    source: "线上订单",
+    useCount: 0,
+    status: "active",
+    createdAt: "2026-12-11",
+  },
+  {
+    id: "order-20261211-luncheon-meat",
+    name: "Smithfield 午餐肉肠",
+    amount: 8.34,
+    category: "食材",
+    spec: "250g · 1盒",
+    source: "线上订单",
+    useCount: 0,
+    status: "active",
+    createdAt: "2026-12-11",
+  },
+];
 
 const initialData: SavedData = {
-  items: [],
+  items: sampleOrderItems,
   records: [],
   bills: [],
 };
@@ -63,8 +113,19 @@ export default function Home() {
   useEffect(() => {
     const saved = window.localStorage.getItem(STORAGE_KEY);
     if (saved) {
-      try { setData(JSON.parse(saved) as SavedData); } catch { setData(initialData); }
+      try {
+        const parsed = JSON.parse(saved) as SavedData;
+        const seeded = window.localStorage.getItem(ORDER_SEED_KEY);
+        if (!seeded) {
+          const existingIds = new Set(parsed.items.map((item) => item.id));
+          const additions = sampleOrderItems.filter((item) => !existingIds.has(item.id));
+          setData({ ...parsed, items: [...additions, ...parsed.items] });
+        } else {
+          setData(parsed);
+        }
+      } catch { setData(initialData); }
     }
+    window.localStorage.setItem(ORDER_SEED_KEY, "1");
     setReady(true);
   }, []);
 
@@ -189,12 +250,12 @@ export default function Home() {
         </button>
 
         <nav className="side-nav" aria-label="主要功能">
-          <button className={view === "today" ? "active" : ""} type="button" onClick={() => navigate("today")}><span>⌂</span><b>此刻</b></button>
-          <button className={view === "items" ? "active" : ""} type="button" onClick={() => navigate("items")}><span>□</span><b>手边</b><em>{activeItems.length}</em></button>
-          <button className={view === "ledger" ? "active" : ""} type="button" onClick={() => navigate("ledger")}><span>≡</span><b>账页</b></button>
+          <button className={view === "today" ? "active" : ""} type="button" onClick={() => navigate("today")}><span>⌂</span><b>日常</b></button>
+          <button className={view === "items" ? "active" : ""} type="button" onClick={() => navigate("items")}><span>□</span><b>置物间</b><em>{activeItems.length}</em></button>
+          <button className={view === "ledger" ? "active" : ""} type="button" onClick={() => navigate("ledger")}><span>≡</span><b>生活簿</b></button>
         </nav>
 
-        <button className="side-primary" type="button" onClick={() => openPanel("record")}><span>＋</span>记一回</button>
+        <button className="side-primary" type="button" onClick={() => openPanel("record")}><span>＋</span>添一笔</button>
 
         <div className="side-note">
           <span>今日小计</span>
@@ -207,7 +268,7 @@ export default function Home() {
         <header className="app-header">
           <div>
             <p>{view === "today" ? "今天也算得明白" : view === "items" ? "还在慢慢使用" : "每一笔都有去处"}</p>
-            <h1>{view === "today" ? "此刻" : view === "items" ? "手边" : "账页"}</h1>
+            <h1>{view === "today" ? "日常" : view === "items" ? "置物间" : "生活簿"}</h1>
           </div>
           <div className="header-tools">
             <button className="quiet-action" type="button" onClick={() => openPanel("item")}>＋ 添东西</button>
@@ -218,37 +279,28 @@ export default function Home() {
         <div className="view-frame" key={view}>
           {view === "today" && (
             <div className="today-view">
-              <section className="welcome-card">
-                <div>
-                  <span className="eyebrow">随用随记 · 用完再算</span>
-                  <h2>不用猜能用几次，<br />每次用到就勾一下。</h2>
-                  <p>等东西真正用完，再按实际使用次数平分成本。</p>
-                  <button type="button" onClick={() => openPanel("record")}><span>✓</span>勾选这次用到的</button>
-                </div>
-                <div className="welcome-figure" aria-hidden="true">
-                  <span>{activeItems.length}</span>
-                  <small>样正在使用</small>
-                  <i /><i /><i />
-                </div>
+              <section className="quick-record-card">
+                <button type="button" onClick={() => openPanel("record")}><span>✓</span>记录本次使用</button>
+                <div><strong>{activeItems.length}</strong><span>样正在使用</span></div>
               </section>
 
               <section className="metric-grid" aria-label="记账概况">
-                <article><span>尚未结算</span><strong>{money(activeValue)}</strong><small>{activeItems.length} 样东西还在用</small></article>
-                <article><span>已经算清</span><strong>{money(settledValue)}</strong><small>{finishedItems.length} 样已归档</small></article>
-                <article><span>日常固定开销</span><strong>{money(dailyBills)}</strong><small>平均每天</small></article>
+                <article><span>仍在流转</span><strong>{money(activeValue)}</strong><small>{activeItems.length} 样东西还在用</small></article>
+                <article><span>已经归档</span><strong>{money(settledValue)}</strong><small>{finishedItems.length} 样已归档</small></article>
+                <article><span>居家日常</span><strong>{money(dailyBills)}</strong><small>平均每天</small></article>
               </section>
 
               <section className="split-grid">
                 <article className="surface-card now-card">
                   <div className="card-heading">
-                    <div><span>正在使用</span><h3>最近在手</h3></div>
+                    <div><span>近期添置</span><h3>置物小览</h3></div>
                     <button type="button" onClick={() => navigate("items")}>查看全部</button>
                   </div>
                   <div className="compact-list">
                     {activeItems.slice(0, 4).map((item) => (
                       <div key={item.id}>
                         <span className={`item-glyph ${categoryClass(item.category)}`}>{item.name.slice(0, 1)}</span>
-                        <p><b>{item.name}</b><small>{item.category} · 已用 {item.useCount} 次</small></p>
+                        <p><b>{item.name}</b><small>{item.spec ? `${item.spec} · ` : ""}已用 {item.useCount} 次</small></p>
                         <button type="button" onClick={() => quickUse(item.id)}>＋1 次</button>
                       </div>
                     ))}
@@ -256,7 +308,7 @@ export default function Home() {
                 </article>
 
                 <article className="surface-card recent-card">
-                  <div className="card-heading"><div><span>最近留下</span><h3>使用手记</h3></div></div>
+                  <div className="card-heading"><div><span>日常留痕</span><h3>生活片段</h3></div></div>
                   <div className="mini-timeline">
                     {data.records.slice(0, 3).map((record) => (
                       <div key={record.id}>
@@ -273,20 +325,16 @@ export default function Home() {
 
           {view === "items" && (
             <div className="items-view">
-              <section className="view-intro">
-                <div><span>留在这里，直到真正用完</span><h2>不知道会用几次，也没关系。</h2><p>每次使用只要点一下；最后一次选择“用完结算”。</p></div>
-                <button type="button" onClick={() => openPanel("item")}>＋ 放进手边</button>
-              </section>
-
               <div className="inventory-grid">
                 {activeItems.map((item) => (
                   <article className="inventory-card" key={item.id}>
                     <div className="inventory-top">
                       <span className={`item-glyph large ${categoryClass(item.category)}`}>{item.name.slice(0, 1)}</span>
-                      <span className="pending-tag">还在使用</span>
+                      <span className="pending-tag">{item.useCount === 0 ? "等待使用" : "还在使用"}</span>
                     </div>
-                    <span className="category-label">{item.category}</span>
+                    <span className="category-label">{item.source ? `${item.source} · ` : ""}{item.category}</span>
                     <h3>{item.name}</h3>
+                    {item.spec && <span className="item-spec">规格 {item.spec}</span>}
                     <div className="item-value"><strong>{money(item.amount)}</strong><span>已记录 {item.useCount} 次</span></div>
                     <div className="provisional">
                       <span>如果现在用完</span>
@@ -298,7 +346,7 @@ export default function Home() {
                     </div>
                   </article>
                 ))}
-                {activeItems.length === 0 && <div className="empty-card"><span>○</span><b>手边暂时是空的</b><small>添一件东西，就可以开始记录每次使用。</small></div>}
+                {activeItems.length === 0 && <div className="empty-card"><span>○</span><b>置物间暂时是空的</b><small>添一件东西，就可以开始记录每次使用。</small></div>}
               </div>
             </div>
           )}
@@ -311,10 +359,10 @@ export default function Home() {
                 <div><span>固定开销 / 天</span><strong>{money(dailyBills)}</strong></div>
               </section>
 
-              <div className="segmented" role="tablist" aria-label="账页分类">
-                <button className={ledgerTab === "records" ? "active" : ""} role="tab" type="button" onClick={() => setLedgerTab("records")}>使用手记</button>
-                <button className={ledgerTab === "settled" ? "active" : ""} role="tab" type="button" onClick={() => setLedgerTab("settled")}>算清的</button>
-                <button className={ledgerTab === "bills" ? "active" : ""} role="tab" type="button" onClick={() => setLedgerTab("bills")}>水电日常</button>
+              <div className="segmented" role="tablist" aria-label="生活簿分类">
+                <button className={ledgerTab === "records" ? "active" : ""} role="tab" type="button" onClick={() => setLedgerTab("records")}>生活片段</button>
+                <button className={ledgerTab === "settled" ? "active" : ""} role="tab" type="button" onClick={() => setLedgerTab("settled")}>已归档</button>
+                <button className={ledgerTab === "bills" ? "active" : ""} role="tab" type="button" onClick={() => setLedgerTab("bills")}>居家账单</button>
               </div>
 
               {ledgerTab === "records" && (
@@ -338,13 +386,13 @@ export default function Home() {
                       <strong>{money(item.amount / Math.max(1, item.useCount))}<small>/次</small></strong>
                     </article>
                   ))}
-                  {finishedItems.length === 0 && <div className="empty-card"><span>✓</span><b>还没有算清的物品</b><small>用完结算后，结果会出现在这里。</small></div>}
+                  {finishedItems.length === 0 && <div className="empty-card"><span>✓</span><b>还没有归档的物品</b><small>用完结算后，结果会收在这里。</small></div>}
                 </section>
               )}
 
               {ledgerTab === "bills" && (
                 <section className="bill-panel">
-                  <div className="bill-panel-head"><p>水费、电费、燃气等按账期天数平均。</p><button type="button" onClick={() => openPanel("bill")}>＋ 添账单</button></div>
+                  <div className="bill-panel-head"><p>水费、电费、燃气等按账期天数平均。</p><button type="button" onClick={() => openPanel("bill")}>＋ 添一项</button></div>
                   <div className="bill-grid">
                     {data.bills.map((bill) => (
                       <article key={bill.id}>
@@ -362,17 +410,17 @@ export default function Home() {
       </section>
 
       <nav className="bottom-nav" aria-label="手机端主要功能">
-        <button className={view === "today" ? "active" : ""} type="button" onClick={() => navigate("today")}><span>⌂</span><b>此刻</b></button>
-        <button className={view === "items" ? "active" : ""} type="button" onClick={() => navigate("items")}><span>□</span><b>手边</b></button>
-        <button className="record-fab" type="button" onClick={() => openPanel("record")}><span>＋</span><b>记一回</b></button>
-        <button className={view === "ledger" ? "active" : ""} type="button" onClick={() => navigate("ledger")}><span>≡</span><b>账页</b></button>
+        <button className={view === "today" ? "active" : ""} type="button" onClick={() => navigate("today")}><span>⌂</span><b>日常</b></button>
+        <button className={view === "items" ? "active" : ""} type="button" onClick={() => navigate("items")}><span>□</span><b>置物间</b></button>
+        <button className="record-fab" type="button" onClick={() => openPanel("record")}><span>＋</span><b>添一笔</b></button>
+        <button className={view === "ledger" ? "active" : ""} type="button" onClick={() => navigate("ledger")}><span>≡</span><b>生活簿</b></button>
       </nav>
 
       {panel && (
         <div className="modal-backdrop" role="presentation" onMouseDown={() => setPanel(null)}>
           <section className="form-panel" role="dialog" aria-modal="true" aria-labelledby="panel-title" onMouseDown={(event) => event.stopPropagation()}>
             <div className="form-header">
-              <div><p>{panel === "item" ? "放进手边" : panel === "record" ? "留下一次使用" : "按天慢慢分"}</p><h2 id="panel-title">{panel === "item" ? "添一件东西" : panel === "record" ? "记一回" : "添一张账单"}</h2></div>
+              <div><p>{panel === "item" ? "收进置物间" : panel === "record" ? "留下一笔" : "按天慢慢分"}</p><h2 id="panel-title">{panel === "item" ? "添一件" : panel === "record" ? "添一笔" : "添一项居家账单"}</h2></div>
               <button type="button" onClick={() => setPanel(null)} aria-label="关闭">×</button>
             </div>
 
@@ -383,8 +431,7 @@ export default function Home() {
                   <label><span>买了多少钱</span><div className="input-with-unit"><i>¥</i><input type="number" inputMode="decimal" min="0.01" step="0.01" value={itemAmount} onChange={(event) => setItemAmount(event.target.value)} placeholder="0.00" required /></div></label>
                   <label><span>放在哪一类</span><select value={itemCategory} onChange={(event) => setItemCategory(event.target.value as ItemCategory)}><option>食材</option><option>日用</option><option>其他</option></select></label>
                 </div>
-                <div className="form-tip"><b>先不用填写使用次数</b><span>以后每次用到时再勾选，真正用完后才会算出每次成本。</span></div>
-                <button className="submit-button" type="submit">放进手边</button>
+                <button className="submit-button" type="submit">收进置物间</button>
               </form>
             )}
 
@@ -405,10 +452,9 @@ export default function Home() {
                         </div>
                       );
                     })}
-                    {activeItems.length === 0 && <p className="no-items">手边还没有东西，请先添一件。</p>}
+                    {activeItems.length === 0 && <p className="no-items">置物间还没有东西，请先添一件。</p>}
                   </div>
                 </fieldset>
-                <div className="form-tip"><b>只有真正用完才勾“这次正好用完”</b><span>保存后会按最终使用次数结算，并放到账页里。</span></div>
                 <button className="submit-button" type="submit" disabled={selectedIds.length === 0}>保存这一次</button>
               </form>
             )}
