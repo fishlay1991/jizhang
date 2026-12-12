@@ -397,8 +397,576 @@ export default function Home() {
   const dailyBills = data.bills.reduce((sum, bill) => sum + (billDailyShare(bill) ?? 0), 0);
 
   const calendarTotals = useMemo(() => {
-    const totals: Record<string, { alloÖÚ$z{-®éÜj×FVC¢çVÖ&W#²–C¢çVÖ&W#²VæF–æs¢çVÖ&W"ÓâÒ·Ó°¢6öç7BVç7W&RÒ†¶W“¢7G&–ær’ÓâF÷FÇ5¶¶W•Òóò‡F÷FÇ5¶¶W•ÒÒ²ÆÆö6FVC¢Â–C¢ÂVæF–æs¢Ò“° ¢FFæ—FV×2æf÷$V6‚‚†—FVÒ’Óâ²Vç7W&R†FFT¶W’†—FVÒæ7&VFVDB’’ç–B³Ò—FVÒæÖ÷VçC²Ò“° ¢FFç&V6÷&G2æf÷$V6‚‚‡&V6÷&B’Óâ°¢6öç7BF’ÒVç7W&R†FFT¶W’‡&V6÷&BæFFR’“°¢&V6÷&Bæ—FVÔ–G2æf÷$V6‚‚†–B’Óâ°¢6öç7B—FVÒÒFFæ—FV×2æf–æB‚‡fÇVR’ÓâfÇVRæ–BÓÓÒ–B“°¢–b‚—FVÒ’&WGW&ã°¢–b†—FVÕ6†&R†—FVÒ’â’F’æÆÆö6FVB³Ò—FVÕ6†&R†—FVÒ“°¢VÇ6RF’çVæF–ær³Ò°¢Ò“°¢Ò“° ¢FFæ&–ÆÇ2æf÷$V6‚‚†&–ÆÂ’Óâ°¢6öç7B–DFFRÒFFT¶W’†&–ÆÂæFFR“°¢Vç7W&R‡–DFFR’ç–B³Ò&–ÆÂæÖ÷VçC°¢6öç7BF–Ç•6†&RÒ&–ÆÄF–Ç•6†&R†&–ÆÂ“°¢6öç7BVæBÒ&–ÆÄVæB†&–ÆÂ“°¢–b†F–Ç•6†&RÓÓÒçVÆÂÇÂVæB’°¢Vç7W&R‡–DFFR’çVæF–ær³Ò°¢&WGW&ã°¢Ğ¢6öç7B7F'BÒ&–ÆÅ7F'B†&–ÆÂ“°¢6öç7BF—2Ò–æ6ÇW6—fTF—2‡7F'BÂVæB“°¢f÷"†ÆWB–æFW‚Ò²–æFW‚ÂF—3²–æFW‚³Ò’°¢Vç7W&R‡6†–gDFFR‡7F'BÂ–æFW‚’’æÆÆö6FVB³ÒF–Ç•6†&S°¢Ğ¢Ò“° ¢&WGW&âF÷FÇ3°¢ÒÂ¶FFÒ“° ¢6öç7B6ÆVæF$6VÆÇ2ÒW6TÖVÖò‚‚’Óâ°¢6öç7Bf—'7BÒæWrFFR†6ÆVæF$ÖöçF‚ævWDgVÆÅ–V"‚’Â6ÆVæF$ÖöçF‚ævWDÖöçF‚‚’Â“°¢6öç7BÆVF–ærÒ†f—'7BævWDF’‚’²b’Rs°¢6öç7BF—2ÒæWrFFR†6ÆVæF$ÖöçF‚ævWDgVÆÅ–V"‚’Â6ÆVæF$ÖöçF‚ævWDÖöçF‚‚’²Â’ævWDFFR‚“°¢&WGW&â²ââä'&’æg&öÒ‡²ÆVæwFƒ¢ÆVF–ærÒÂ‚’ÓâçVÆÂ’Âââä'&’æg&öÒ‡²ÆVæwFƒ¢F—2ÒÂ…òÂ–æFW‚’ÓâFFT¶W’†æWrFFR†6ÆVæF$ÖöçF‚ævWDgVÆÅ–V"‚’Â6ÆVæF$ÖöçF‚ævWDÖöçF‚‚’Â–æFW‚²’’•Ó°¢ÒÂ¶6ÆVæF$ÖöçF…Ò“° ¢6öç7B6VÆV7FVEF÷FÇ2Ò6ÆVæF%F÷FÇ5·6VÆV7FVDFFUÒóò²ÆÆö6FVC¢Â–C¢ÂVæF–æs¢Ó°¢6öç7B6VÆV7FVE&V6÷&G2ÒFFç&V6÷&G2æf–ÇFW"‚‡&V6÷&B’ÓâFFT¶W’‡&V6÷&BæFFR’ÓÓÒ6VÆV7FVDFFR“°¢6öç7B6VÆV7FVEW&6†6W2ÒFFæ—FV×2æf–ÇFW"‚†—FVÒ’ÓâFFT¶W’†—FVÒæ7&VFVDB’ÓÓÒ6VÆV7FVDFFR“°¢6öç7B6VÆV7FVD&–ÆÇ2ÒFFæ&–ÆÇ2æf–ÇFW"‚†&–ÆÂ’ÓâFFT¶W’†&–ÆÂæFFR’ÓÓÒ6VÆV7FVDFFR“° ¢gVæ7F–öâ÷VåæVÂ†æW‡EæVÃ¢W†6ÇVFSÅæVÂÂçVÆÃâ’°¢–b†æW‡EæVÂÓÓÒ'&V6÷&B"’°¢6WDVF—F–æu&V6÷&D–B†çVÆÂ“°¢6WE6VÆV7FVD–G2…µÒ“°¢6WDf–æ—6„–G2…µÒ“°¢6WE&V6÷&EF—FÆR‚.K¸®ZJ‹ùšò"“°¢6WE&V6÷&DFFUF–ÖR†Æö6ÄFFUF–ÖT–çWEfÇVR‚’“°¢Ğ¢–b†æW‡EæVÂÓÓÒ&–×÷'B"’°¢6WD–×÷'DG&gG2…µÒ“°¢6WD–×÷'E7FGW2‚&–FÆR"“°¢6WD–×÷'E&öw&W72ƒ“°¢6WD–×÷'DÖW76vR‚""“°¢6WD–×÷'DFFR‡FöF’‚’“°¢6WD–×÷'E&Wf–Wr‚""“°¢Ğ¢–b†æW‡EæVÂÓÓÒ&&–ÆÂ"’°¢6WDVF—F–æt&–ÆÄ–B†çVÆÂ“°¢6WD&–ÆÄæÖR‚""“°¢6WD&–ÆÄÖ÷VçB‚""“°¢6WD&–ÆÄÖöFR‚'÷7G–B"“°¢6WD&–ÆÄFFR‡FöF’‚’“°¢6WD&–ÆÅ7F'DFFR‡FöF’‚’“°¢6WD&–ÆÄVæDFFR‡FöF’‚’“°¢6WD&–ÆÄ÷Væ–æt&Ææ6R‚#"“°¢6WD&–ÆÅ&VÖ–æ–æt&Ææ6R‚""“°¢6WD&–ÆÄ&Ææ6TFFR‡FöF’‚’“°¢Ğ¢6WEæVÂ†æW‡EæVÂ“°¢Ğ ¢7–æ2gVæ7F–öâ&VD÷&FW%67&VVç6†÷B†f–ÆSó¢f–ÆR’°¢–b‚f–ÆR’&WGW&ã°¢–b‚f–ÆRçG—Rç7F'G5v—F‚‚&–ÖvRò"’’°¢6WD–×÷'E7FGW2‚&W'&÷""“°¢6WD–×÷'DÖW76vR‚.Šû~˜hºŠê.XÙ^hŠ®Y»îY»îx˜r"“°¢&WGW&ã°¢Ğ ¢6öç7B&VFW"ÒæWrf–ÆU&VFW"‚“°¢&VFW"æöæÆöBÒ‚’Óâ6WD–×÷'E&Wf–Wr…7G&–ær‡&VFW"ç&W7VÇBóò""’“°¢&VFW"ç&VD4FFU$Â†f–ÆR“°¢6WD–×÷'E7FGW2‚'&VF–ær"“°¢6WD–×÷'E&öw&W72ƒãB“°¢6WD–×÷'DÖW76vR‚.jÚ>YÊŠû¾XùnhŠ®Y»îKŠŞy¨NYXnY8Kúhò"“° ¢G'’°¢6öç7B²7&VFUv÷&¶W"ÒÒv—B–×÷'B‚'FW76W&7Bæ§2"“°¢6öç7Bv÷&¶W"Òv—B7&VFUv÷&¶W"…²&6†•÷6–Ò"Â&Vær%ÒÂVæFVf–æVBÂ°¢ÆövvW#¢†ÖW76vR’Óâ°¢–b‡G—VöbÖW76vRç&öw&W72ÓÓÒ&çVÖ&W""’6WD–×÷'E&öw&W72†ÖW76vRç&öw&W72“°¢ÒÀ¢Ò“°¢G'’°¢6öç7B&W7VÇBÒv—Bv÷&¶W"ç&V6övæ—¦R†f–ÆR“°¢6öç7B'6VBÒ'6T÷&FW%67&VVç6†÷B‡&W7VÇBæFFçFW‡B“°¢–b‡'6VBæÆVæwF‚ÓÓÒ’°¢6WD–×÷'E7FGW2‚&W'&÷""“°¢6WD–×÷'DÖW76vR‚.i¨.i{nk*iÈŠønXŠ¾X‹YXnY8ûÈÎŠû~hÚ.Kˆ[Êi»Nkˆ^i›8XÈ^Y
-¾(	ÎZéîK¹(	Ş˜yš)Şy¨NŠê.XÙ^hŠ®Y»â"“°¢&WGW&ã°¢Ğ¢6WD–×÷'DG&gG2‡'6VB“°¢6WD–×÷'E7FGW2‚'&Wf–Wr"“°¢6WD–×÷'DÖW76vR†ŠønXŠ¾X‹G·'6VBæÆVæwF‡ÒK»nYXnY8ûÈÎŠû~zîŠêNYîk{¾Xª“°¢Òf–æÆÇ’°¢v—Bv÷&¶W"çFW&Ö–æFR‚“°¢Ğ¢Ò6F6‚°¢6WD–×÷'E7FGW2‚&W'&÷""“°¢6WD–×÷'DÖW76vR‚.Y»îx˜~ŠønXŠ¾k*iÈZèÎh‰ûÈÎŠû~j8iú^{Ù{¹ÎYî˜xŞŠùR"“°¢Ğ¢Ğ ¢gVæ7F–öâWFFT–×÷'DG&gB†–C¢7G&–ærÂF6ƒ¢'F–ÃÄ–×÷'D6æF–FFSâ’°¢6WD–×÷'DG&gG2‚†7W'&VçB’Óâ7W'&VçBæÖ‚†—FVÒ’Óâ—FVÒæ–BÓÓÒ–Bò²ââæ—FVÒÂââçF6‚Ò¢—FVÒ’“°¢Ğ ¢gVæ7F–öâ6öæf—&Ô–×÷'FVD—FV×2†WfVçC¢f÷&ÔWfVçCÄ…DÔÄf÷&ÔVÆVÖVçCâ’°¢WfVçBç&WfVçDFVfVÇB‚“°¢6öç7BfÆ–DG&gG2Ò–×÷'DG&gG2æf–ÇFW"‚†—FVÒ’Óâ—FVÒææÖRçG&–Ò‚’bbçVÖ&W"†—FVÒæÖ÷VçB’â“°¢–b‡fÆ–DG&gG2æÆVæwF‚ÓÓÒ’&WGW&ã°¢6öç7BF–ÖW7F×ÒFFRææ÷r‚“°¢6öç7B–×÷'FVD—FV×3¢7Fö6´—FVÕµÒÒfÆ–DG&gG2æÖ‚†—FVÒÂ–æFW‚’Óâ‡°¢–C¢—FVÒÒG·F–ÖW7F×ÒÒG¶–æFW‡ÖÀ¢æÖS¢—FVÒææÖRçG&–Ò‚’À¢Ö÷VçC¢çVÖ&W"†—FVÒæÖ÷VçB’À¢6FVv÷'“¢—FVÒæ6FVv÷'’À¢7V3¢¶—FVÒç7V2çG&–Ò‚’ÂçVÖ&W"†—FVÒçVçF—G’’âòG¶—FVÒçVçF—G—ÒK»f¢"%Òæf–ÇFW"„&ööÆVâ’æ¦ö–â‚"+r"’À¢6÷W&6S¢.Šê.XÙ^hŠ®Y»â"À¢W6T6÷VçC¢À¢F÷FÅW6W3¢çVÖ&W"†—FVÒçF÷FÅW6W2’âòÖF‚æÖ‚ƒÂÖF‚ç&÷VæB„çVÖ&W"†—FVÒçF÷FÅW6W2’’’¢VæFVf–æVBÀ¢7FGW3¢&7F—fR"À¢7&VFVDC¢–×÷'DFFRÀ¢Ò’“°¢6WDFF‚†7W'&VçB’Óâ‡²ââæ7W'&VçBÂ—FV×3¢²ââæ–×÷'FVD—FV×2Âââæ7W'&VçBæ—FV×5ÒÒ’“°¢6WEæVÂ†çVÆÂ“°¢6WEf–Wr‚&—FV×2"“°¢Ğ ¢gVæ7F–öâVF—E&V6÷&B‡&V6÷&C¢W6U&V6÷&B’°¢6öç7B&V6÷&DFFRÒæWrFFR‡&V6÷&BæFFR“°¢6WDVF—F–æu&V6÷&D–B‡&V6÷&Bæ–B“°¢6WE6VÆV7FVD–G2‡&V6÷&Bæ—FVÔ–G2æf–ÇFW"‚†–B’ÓâFFæ—FV×2ç6öÖR‚†—FVÒ’Óâ—FVÒæ–BÓÓÒ–B’’“°¢6WDf–æ—6„–G2…µÒ“°¢6WE&V6÷&EF—FÆR‡&V6÷&BçF—FÆR“°¢6WE&V6÷&DFFUF–ÖR„çVÖ&W"æ—4æâ‡&V6÷&DFFRævWEF–ÖR‚’’òÆö6ÄFFUF–ÖT–çWEfÇVR‚’¢Æö6ÄFFUF–ÖT–çWEfÇVR‡&V6÷&DFFR’“°¢6WEæVÂ‚'&V6÷&B"“°¢Ğ ¢gVæ7F–öâFD—FVÒ†WfVçC¢f÷&ÔWfVçCÄ…DÔÄf÷&ÔVÆVÖVçCâ’°¢WfVçBç&WfVçDFVfVÇB‚“°¢6öç7BÖ÷VçBÒçVÖ&W"†—FVÔÖ÷VçB“°¢6öç7BF÷FÅW6W2Ò—FVÕW6UÆâÓÓÒ&¶æ÷vâ"òÖF‚æÖ‚ƒÂÖF‚ç&÷VæB„çVÖ&W"†—FVÕF÷FÅW6W2’’’¢VæFVf–æVC°¢–b‚—FVÔæÖRçG&–Ò‚’ÇÂÖ÷VçBÃÒÇÂ†—FVÕW6UÆâÓÓÒ&¶æ÷vâ"bbçVÖ&W"†—FVÕF÷FÅW6W2’’’&WGW&ã°¢6öç7BæW‡C¢7Fö6´—FVÒÒ°¢–C¢—FVÒÒG´FFRææ÷r‚—ÖÀ¢æÖS¢—FVÔæÖRçG&–Ò‚’À¢Ö÷VçBÀ¢6FVv÷'“¢—FVÔ6FVv÷'’À¢W6T6÷VçC¢À¢F÷FÅW6W2À¢7FGW3¢&7F—fR"À¢7&VFVDC¢—FVÔFFRÀ¢Ó°¢6WDFF‚†7W'&VçB’Óâ‡²ââæ7W'&VçBÂ—FV×3¢¶æW‡BÂââæ7W'&VçBæ—FV×5ÒÒ’“°¢6WD—FVÔæÖR‚""“°¢6WD—FVÔÖ÷VçB‚""“°¢6WD—FVÔ6FVv÷'’‚.š9şiÙ"“°¢6WD—FVÔFFR‡FöF’‚’“°¢6WD—FVÕW6UÆâ‚'Væ¶æ÷vâ"“°¢6WD—FVÕF÷FÅW6W2‚""“°¢6WEæVÂ†çVÆÂ“°¢6WEf–Wr‚&—FV×2"“°¢Ğ ¢gVæ7F–öâFövvÆU6VÆV7FVB†–C¢7G&–ær’°¢6WE6VÆV7FVD–G2‚†7W'&VçB’Óâ7W'&VçBæ–æ6ÇVFW2†–B’ò7W'&VçBæf–ÇFW"‚‡fÇVR’ÓâfÇVRÓÒ–B’¢²ââæ7W'&VçBÂ–EÒ“°¢–b‡6VÆV7FVD–G2æ–æ6ÇVFW2†–B’’6WDf–æ—6„–G2‚†7W'&VçB’Óâ7W'&VçBæf–ÇFW"‚‡fÇVR’ÓâfÇVRÓÒ–B’“°¢Ğ ¢gVæ7F–öâFövvÆTf–æ—6†VB†–C¢7G&–ær’°¢6WDf–æ—6„–G2‚†7W'&VçB’Óâ7W'&VçBæ–æ6ÇVFW2†–B’ò7W'&VçBæf–ÇFW"‚‡fÇVR’ÓâfÇVRÓÒ–B’¢²ââæ7W'&VçBÂ–EÒ“°¢Ğ ¢gVæ7F–öâ6fU&V6÷&B†WfVçC¢f÷&ÔWfVçCÄ…DÔÄf÷&ÔVÆVÖVçCâ’°¢WfVçBç&WfVçDFVfVÇB‚“°¢–b‡6VÆV7FVD–G2æÆVæwF‚ÓÓÒ’&WGW&ã°¢6öç7B6†÷6VäFFRÒæWrFFR‡&V6÷&DFFUF–ÖR“°¢6öç7B&V6÷&DFFRÒçVÖ&W"æ—4æâ†6†÷6VäFFRævWEF–ÖR‚’’òæ÷uF–ÖW7F×‚’¢6†÷6VäFFRçFô•4õ7G&–ær‚“°¢6WDFF‚†7W'&VçB’Óâ°¢–b†VF—F–æu&V6÷&D–B’°¢6öç7BW†—7F–ærÒ7W'&VçBç&V6÷&G2æf–æB‚‡&V6÷&B’Óâ&V6÷&Bæ–BÓÓÒVF—F–æu&V6÷&D–B“°¢–b‚W†—7F–ær’&WGW&â7W'&VçC°¢6öç7B&Wf–÷W4–G2ÒæWr6WB†W†—7F–æræ—FVÔ–G2“°¢6öç7BæW‡D–G2ÒæWr6WB‡6VÆV7FVD–G2“°¢&WGW&â°¢ââæ7W'&VçBÀ¢—FV×3¢7W'&VçBæ—FV×2æÖ‚†—FVÒ’Óâ°¢6öç7Bv5W6VBÒ&Wf–÷W4–G2æ†2†—FVÒæ–B“°¢6öç7B—5W6VBÒæW‡D–G2æ†2†—FVÒæ–B“°¢–b‡v5W6VBÓÓÒ—5W6VB’&WGW&â—FVÓ°¢6öç7BæW‡D6÷VçBÒÖF‚æÖ‚ƒÂ—FVÒçW6T6÷VçB²†—5W6VBò¢Ó’“°¢&WGW&â²ââæ—FVÒÂW6T6÷VçC¢—FVÒçF÷FÅW6W2òÖF‚æÖ–â†—FVÒçF÷FÅW6W2ÂæW‡D6÷VçB’¢æW‡D6÷VçBÓ°¢Ò’À¢&V6÷&G3¢7W'&VçBç&V6÷&G2æÖ‚‡&V6÷&B’Óâ&V6÷&Bæ–BÓÓÒVF—F–æu&V6÷&D–@¢ò²ââç&V6÷&BÂF—FÆS¢&V6÷&EF—FÆRçG&–Ò‚’ÇÂ.KˆjÊKÛşyJ‚"Â—FVÔ–G3¢6VÆV7FVD–G2ÂFFS¢&V6÷&DFFRĞ¢¢&V6÷&B’À¢Ó°¢Ğ ¢&WGW&â°¢ââæ7W'&VçBÀ¢—FV×3¢7W'&VçBæ—FV×2æÖ‚†—FVÒ’Óâ6VÆV7FVD–G2æ–æ6ÇVFW2†—FVÒæ–B¢ò°¢ââæ—FVÒÀ¢W6T6÷VçC¢—FVÒçF÷FÅW6W2òÖF‚æÖ–â†—FVÒçF÷FÅW6W2Â—FVÒçW6T6÷VçB²’¢—FVÒçW6T6÷VçB²À¢7FGW3¢f–æ—6„–G2æ–æ6ÇVFW2†—FVÒæ–B’ò&f–æ—6†VB"¢—FVÒç7FGW2À¢f–æ—6†VDC¢f–æ—6„–G2æ–æ6ÇVFW2†—FVÒæ–B’ò&V6÷&DFFR¢—FVÒæf–æ—6†VDBÀ¢Ğ¢¢—FVÒ’À¢&V6÷&G3¢·²–C¢&V6÷&BÒG´FFRææ÷r‚—ÖÂF—FÆS¢&V6÷&EF—FÆRçG&–Ò‚’ÇÂ.KˆjÊKÛşyJ‚"Â—FVÔ–G3¢6VÆV7FVD–G2ÂFFS¢&V6÷&DFFRÒÂââæ7W'&VçBç&V6÷&G5ÒÀ¢Ó°¢Ò“°¢6WEæVÂ†çVÆÂ“°¢6WDVF—F–æu&V6÷&D–B†çVÆÂ“°¢–b‚VF—F–æu&V6÷&D–B’6WEf–Wr‚'FöF’"“°¢Ğ ¢gVæ7F–öâV–6µW6R†–C¢7G&–ær’°¢6öç7BF&vWBÒFFæ—FV×2æf–æB‚†—FVÒ’Óâ—FVÒæ–BÓÓÒ–B“°¢–b‚F&vWBÇÂ6å&V6÷&EW6R‡F&vWB’’&WGW&ã°¢6WDFF‚†7W'&VçB’Óâ‡°¢ââæ7W'&VçBÀ¢—FV×3¢7W'&VçBæ—FV×2æÖ‚†—FVÒ’Óâ—FVÒæ–BÓÓÒ–Bò²ââæ—FVÒÂW6T6÷VçC¢—FVÒçF÷FÅW6W2òÖF‚æÖ–â†—FVÒçF÷FÅW6W2Â—FVÒçW6T6÷VçB²’¢—FVÒçW6T6÷VçB²Ò¢—FVÒ’À¢&V6÷&G3¢·²–C¢&V6÷&BÒG´FFRææ÷r‚—ÖÂF—FÆS¢.[ú¾˜	şŠë[ÙR"Â—FVÔ–G3¢¶–EÒÂFFS¢æ÷uF–ÖW7F×‚’ÒÂââæ7W'&VçBç&V6÷&G5ÒÀ¢Ò’“°¢6WD'VÆµ6VÆV7FVD–G2‚†7W'&VçB’Óâ7W'&VçBæf–ÇFW"‚‡fÇVR’ÓâfÇVRÓÒ–B’“°¢Ğ ¢gVæ7F–öâFövvÆT'VÆµ6VÆV7FVB†–C¢7G&–ær’°¢6öç7BF&vWBÒFFæ—FV×2æf–æB‚†—FVÒ’Óâ—FVÒæ–BÓÓÒ–B“°¢–b‚F&vWBÇÂ6å&V6÷&EW6R‡F&vWB’’&WGW&ã°¢6WD'VÆµ6VÆV7FVD–G2‚†7W'&VçB’Óâ7W'&VçBæ–æ6ÇVFW2†–B’ò7W'&VçBæf–ÇFW"‚‡fÇVR’ÓâfÇVRÓÒ–B’¢²ââæ7W'&VçBÂ–EÒ“°¢Ğ ¢gVæ7F–öâ7V&Ö—D'VÆµW6R‚’°¢–b†'VÆµ6VÆV7FVD–G2æÆVæwF‚ÓÓÒ’&WGW&ã°¢6öç7B&V6÷&DFFRÒæ÷uF–ÖW7F×‚“°¢6öç7B6†÷6Vä–G2Ò'VÆµ6VÆV7FVD–G2æf–ÇFW"‚†–B’Óâ°¢6öç7B—FVÒÒFFæ—FV×2æf–æB‚‡fÇVR’ÓâfÇVRæ–BÓÓÒ–B“°¢&WGW&â—FVÒbb6å&V6÷&EW6R†—FVÒ“°¢Ò“°¢–b†6†÷6Vä–G2æÆVæwF‚ÓÓÒ’°¢6WD'VÆµ6VÆV7FVD–G2…µÒ“°¢&WGW&ã°¢Ğ¢6WDFF‚†7W'&VçB’Óâ‡°¢ââæ7W'&VçBÀ¢—FV×3¢7W'&VçBæ—FV×2æÖ‚†—FVÒ’Óâ6†÷6Vä–G2æ–æ6ÇVFW2†—FVÒæ–B’ò²ââæ—FVÒÂW6T6÷VçC¢—FVÒçF÷FÅW6W2òÖF‚æÖ–â†—FVÒçF÷FÅW6W2Â—FVÒçW6T6÷VçB²’¢—FVÒçW6T6÷VçB²Ò¢—FVÒ’À¢&V6÷&G3¢·²–C¢&V6÷&BÒG´FFRææ÷r‚—ÖÂF—FÆS¢.h›˜xşKÛşyJ‚"Â—FVÔ–G3¢6†÷6Vä–G2ÂFFS¢&V6÷&DFFRÒÂââæ7W'&VçBç&V6÷&G5ÒÀ¢Ò’“°¢6WD'VÆµ6VÆV7FVD–G2…µÒ“°¢Ğ ¢gVæ7F–öâf–æ—6„—FVÒ†–C¢7G&–ær’°¢6WDFF‚†7W'&VçB’Óâ‡°¢ââæ7W'&VçBÀ¢—FV×3¢7W'&VçBæ—FV×2æÖ‚†—FVÒ’Óâ—FVÒæ–BÓÓÒ–@¢ò²ââæ—FVÒÂ7FGW3¢&f–æ—6†VB"ÂW6T6÷VçC¢ÖF‚æÖ‚ƒÂ—FVÒçW6T6÷VçB’Âf–æ—6†VDC¢FöF’‚’Ğ¢¢—FVÒ’À¢Ò’“°¢6WD'VÆµ6VÆV7FVD–G2‚†7W'&VçB’Óâ7W'&VçBæf–ÇFW"‚‡fÇVR’ÓâfÇVRÓÒ–B’“°¢Ğ ¢gVæ7F–öâ6†ævUF÷FÅW6W2†–C¢7G&–ær’°¢6öç7B—FVÒÒFFæ—FV×2æf–æB‚‡fÇVR’ÓâfÇVRæ–BÓÓÒ–B“°¢–b‚—FVÒ’&WGW&ã°¢6öç7Bç7vW"Òv–æF÷rç&ö×B‚.Z¾Xih¾X[XúşKº^KÛşyJXzjÊûÉ¾yYz›®X‰iKK‹®jÊi[KˆŞzîZé®8""Â—FVÒçF÷FÅW6W2ò7G&–ær†—FVÒçF÷FÅW6W2’¢""“°¢–b†ç7vW"ÓÓÒçVÆÂ’&WGW&ã°¢–b‚ç7vW"çG&–Ò‚’’°¢6WDFF‚†7W'&VçB’Óâ‡²ââæ7W'&VçBÂ—FV×3¢7W'&VçBæ—FV×2æÖ‚‡fÇVR’ÓâfÇVRæ–BÓÓÒ–Bò²ââçfÇVRÂF÷FÅW6W3¢VæFVf–æVBÒ¢fÇVR’Ò’“°¢&WGW&ã°¢Ğ¢6öç7BæW‡EF÷FÂÒÖF‚ç&÷VæB„çVÖ&W"†ç7vW"’“°¢–b‚çVÖ&W"æ—4f–æ—FR†æW‡EF÷FÂ’ÇÂæW‡EF÷FÂÂ’&WGW&ã°¢6WDFF‚†7W'&VçB’Óâ‡°¢ââæ7W'&VçBÀ¢—FV×3¢7W'&VçBæ—FV×2æÖ‚‡fÇVR’ÓâfÇVRæ–BÓÓÒ–Bò²ââçfÇVRÂF÷FÅW6W3¢ÖF‚æÖ‚‡fÇVRçW6T6÷VçBÂæW‡EF÷FÂ’Ò¢fÇVR’À¢Ò’“°¢Ğ ¢gVæ7F–öâFVÆWFT—FVÒ†–C¢7G&–ær’°¢6öç7B—FVÒÒFFæ—FV×2æf–æB‚‡fÇVR’ÓâfÇVRæ–BÓÓÒ–B“°¢–b‚—FVÒÇÂv–æF÷ræ6öæf—&Ò†zîZé®XŠ™šN(	ÂG¶—FVÒææÖWŞ(	ŞY	~ûÉşy»X[>KÛşyJŠë[Ù^K™şKÉ®Kˆ‹[~‹>i[N8&’’&WGW&ã°¢6WDFF‚†7W'&VçB’Óâ‡°¢ââæ7W'&VçBÀ¢—FV×3¢7W'&VçBæ—FV×2æf–ÇFW"‚‡fÇVR’ÓâfÇVRæ–BÓÒ–B’À¢&V6÷&G3¢7W'&VçBç&V6÷&G0¢æÖ‚‡&V6÷&B’Óâ‡²ââç&V6÷&BÂ—FVÔ–G3¢&V6÷&Bæ—FVÔ–G2æf–ÇFW"‚†—FVÔ–B’Óâ—FVÔ–BÓÒ–B’Ò’¢æf–ÇFW"‚‡&V6÷&B’Óâ&V6÷&Bæ—FVÔ–G2æÆVæwF‚â’À¢Ò’“°¢6WD'VÆµ6VÆV7FVD–G2‚†7W'&VçB’Óâ7W'&VçBæf–ÇFW"‚‡fÇVR’ÓâfÇVRÓÒ–B’“°¢Ğ ¢gVæ7F–öâFVÆWFT&–ÆÂ†–C¢7G&–ær’°¢6öç7B&–ÆÂÒFFæ&–ÆÇ2æf–æB‚‡fÇVR’ÓâfÇVRæ–BÓÓÒ–B“°¢–b‚&–ÆÂÇÂv–æF÷ræ6öæf—&Ò†zîZé®XŠ™šN(	ÂG¶&–ÆÂææÖWŞ(	ŞY	~ûÉö’’&WGW&ã°¢6WDFF‚†7W'&VçB’Óâ‡²ââæ7W'&VçBÂ&–ÆÇ3¢7W'&VçBæ&–ÆÇ2æf–ÇFW"‚‡fÇVR’ÓâfÇVRæ–BÓÒ–B’Ò’“°¢Ğ ¢gVæ7F–öâVF—D&–ÆÂ†&–ÆÃ¢WF–Æ—G”&–ÆÂ’°¢6WDVF—F–æt&–ÆÄ–B†&–ÆÂæ–B“°¢6WD&–ÆÄæÖR†&–ÆÂææÖR“°¢6WD&–ÆÄÖ÷VçB…7G&–ær†&–ÆÂæÖ÷VçB’“°¢6WD&–ÆÄÖöFR†&–ÆÄÖöFTöb†&–ÆÂ’“°¢6WD&–ÆÄFFR†FFT¶W’†&–ÆÂæFFR’“°¢6WD&–ÆÅ7F'DFFR†&–ÆÅ7F'B†&–ÆÂ’“°¢6WD&–ÆÄVæDFFR†&–ÆÄVæB†&–ÆÂ’ÇÂFFT¶W’†&–ÆÂæFFR’“°¢6WD&–ÆÄ÷Væ–æt&Ææ6R…7G&–ær†&–ÆÂæ÷Væ–æt&Ææ6Róò’“°¢6WD&–ÆÅ&VÖ–æ–æt&Ææ6R‡G—Vöb&–ÆÂç&VÖ–æ–æt&Ææ6RÓÓÒ&çVÖ&W""ò7G&–ær†&–ÆÂç&VÖ–æ–æt&Ææ6R’¢""“°¢6WD&–ÆÄ&Ææ6TFFR†&–ÆÂæ&Ææ6TFFRòFFT¶W’†&–ÆÂæ&Ææ6TFFR’¢FöF’‚’“°¢6WEæVÂ‚&&–ÆÂ"“°¢Ğ ¢gVæ7F–öâ6fT&–ÆÂ†WfVçC¢f÷&ÔWfVçCÄ…DÔÄf÷&ÔVÆVÖVçCâ’°¢WfVçBç&WfVçDFVfVÇB‚“°¢6öç7BÖ÷VçBÒçVÖ&W"†&–ÆÄÖ÷VçB“°¢–b‚&–ÆÄæÖRçG&–Ò‚’ÇÂÖ÷VçBÃÒ’&WGW&ã°¢–b†&–ÆÄÖöFRÓÓÒ'÷7G–B"bb&–ÆÄVæDFFRÂ&–ÆÅ7F'DFFR’&WGW&ã°¢6öç7B†4&Ææ6RÒ&–ÆÄÖöFRÓÓÒ'&W–B"bb&–ÆÅ&VÖ–æ–æt&Ææ6RçG&–Ò‚’ÓÒ"#°¢6öç7BæW‡D&–ÆÃ¢WF–Æ—G”&–ÆÂÒ°¢–C¢VF—F–æt&–ÆÄ–Bóò&–ÆÂÒG´FFRææ÷r‚—ÖÀ¢æÖS¢&–ÆÄæÖRçG&–Ò‚’À¢Ö÷VçBÀ¢FFS¢&–ÆÄFFRÀ¢ÖöFS¢&–ÆÄÖöFRÀ¢F—3¢&–ÆÄÖöFRÓÓÒ'÷7G–B"ò–æ6ÇW6—fTF—2†&–ÆÅ7F'DFFRÂ&–ÆÄVæDFFR’¢††4&Ææ6Rò–æ6ÇW6—fTF—2†&–ÆÄFFRÂ&–ÆÄ&Ææ6TFFR’¢’À¢7F'DFFS¢&–ÆÄÖöFRÓÓÒ'÷7G–B"ò&–ÆÅ7F'DFFR¢VæFVf–æVBÀ¢VæDFFS¢&–ÆÄÖöFRÓÓÒ'÷7G–B"ò&–ÆÄVæDFFR¢VæFVf–æVBÀ¢÷Væ–æt&Ææ6S¢&–ÆÄÖöFRÓÓÒ'&W–B"òÖF‚æÖ‚ƒÂçVÖ&W"†&–ÆÄ÷Væ–æt&Ææ6R’ÇÂ’¢VæFVf–æVBÀ¢&VÖ–æ–æt&Ææ6S¢†4&Ææ6RòÖF‚æÖ‚ƒÂçVÖ&W"†&–ÆÅ&VÖ–æ–æt&Ææ6R’’¢VæFVf–æVBÀ¢&Ææ6TFFS¢†4&Ææ6Rò&–ÆÄ&Ææ6TFFR¢VæFVf–æVBÀ¢Ó°¢6WDFF‚†7W'&VçB’Óâ‡°¢ââæ7W'&VçBÀ¢&–ÆÇ3¢VF—F–æt&–ÆÄ–@¢ò7W'&VçBæ&–ÆÇ2æÖ‚†&–ÆÂ’Óâ&–ÆÂæ–BÓÓÒVF—F–æt&–ÆÄ–BòæW‡D&–ÆÂ¢&–ÆÂ¢¢¶æW‡D&–ÆÂÂââæ7W'&VçBæ&–ÆÇ5ÒÀ¢Ò’“°¢6WEæVÂ†çVÆÂ“°¢6WDVF—F–æt&–ÆÄ–B†çVÆÂ“°¢6WEf–Wr‚&ÆVFvW""“°¢6WDÆVFvW%F"‚&&–ÆÇ2"“°¢Ğ ¢gVæ7F–öâ—FVÔ'”–B†–C¢7G&–ær’°¢&WGW&âFFæ—FV×2æf–æB‚†—FVÒ’Óâ—FVÒæ–BÓÓÒ–B“°¢Ğ ¢gVæ7F–öâæf–vFR†æW‡Ef–Ws¢f–Wr’°¢6WEf–Wr†æW‡Ef–Wr“°¢v–æF÷rç67&öÆÅFò‡²F÷¢Â&V†f–÷#¢'6Öö÷F‚"Ò“°¢Ğ ¢gVæ7F–öâÖ÷fT6ÆVæF$ÖöçF‚†öfg6WC¢çVÖ&W"’°¢6öç7BæW‡BÒæWrFFR†6ÆVæF$ÖöçF‚ævWDgVÆÅ–V"‚’Â6ÆVæF$ÖöçF‚ævWDÖöçF‚‚’²öfg6WBÂ“°¢6WD6ÆVæF$ÖöçF‚†æW‡B“°¢6öç7B7W'&VçBÒæWrFFR‚“°¢6öç7B—47W'&VçDÖöçF‚ÒæW‡BævWDgVÆÅ–V"‚’ÓÓÒ7W'&VçBævWDgVÆÅ–V"‚’bbæW‡BævWDÖöçF‚‚’ÓÓÒ7W'&VçBævWDÖöçF‚‚“°¢6WE6VÆV7FVDFFR†—47W'&VçDÖöçF‚òFöF’‚’¢FFT¶W’†æW‡B’“°¢Ğ ¢&WGW&â€¢ÆÖ–â6Æ74æÖSÒ&×6†VÆÂ#à¢Æ6–FR6Æ74æÖSÒ'6–FV&"#à¢Æ'WGFöâ6Æ74æÖSÒ&'&æB"G—SÒ&'WGFöâ"öä6Æ–6³×²‚’Óâæf–vFR‚'FöF’"—Ò&–ÖÆ&VÃÒ.i®i®šinšR#à¢Ç7â6Æ74æÖSÒ&'&æBÖÖ&²#îi£Â÷7ãà¢Ç7ããÆ#îi®i£Âö#ãÇ6ÖÆÃîyJ‹ø~h˜ŞzésÂ÷6ÖÆÃãÂ÷7ãà¢Âö'WGFöãà ¢Ææb6Æ74æÖSÒ'6–FRÖæb"&–ÖÆ&VÃÒ.K‹¾ŠhX©şˆ;Ò#à¢Æ'WGFöâ6Æ74æÖS×·f–WrÓÓÒ'FöF’"ò&7F—fR"¢"'ÒG—SÒ&'WGFöâ"öä6Æ–6³×²‚’Óâæf–vFR‚'FöF’"—ÓãÇ7ãî(È#Â÷7ããÆ#îiz^[‹ƒÂö#ãÂö'WGFöãà¢Æ'WGFöâ6Æ74æÖS×·f–WrÓÓÒ&—FV×2"ò&7F—fR"¢"'ÒG—SÒ&'WGFöâ"öä6Æ–6³×²‚’Óâæf–vFR‚&—FV×2"—ÓãÇ7ãî)jÂ÷7ããÆ#î{Úîxš™{CÂö#ãÆVÓç¶7F—fT—FV×2æÆVæwF‡ÓÂöVÓãÂö'WGFöãà¢Æ'WGFöâ6Æ74æÖS×·f–WrÓÓÒ&ÆVFvW""ò&7F—fR"¢"'ÒG—SÒ&'WGFöâ"öä6Æ–6³×²‚’Óâæf–vFR‚&ÆVFvW""—ÓãÇ7ãî(šÂ÷7ããÆ#îyIşkK¾{óÂö#ãÂö'WGFöãà¢Âöæcà ¢ÆF—b6Æ74æÖSÒ'6–FRÖæ÷FR#à¢Ç7ãîK¸®iz^[şŠêÂ÷7ãà¢Ç7G&öæsç¶ÖöæW’†F–Ç”&–ÆÇ2—ÓÂ÷7G&öæsà¢Ç6ÖÆÃîkNyK^zØYiÉş[È™HòZJ“Â÷6ÖÆÃà¢ÂöF—cà¢Âö6–FSà ¢Ç6V7F–öâ6Æ74æÖSÒ&×7FvR#à¢Æ†VFW"6Æ74æÖSÒ&Ö†VFW"#à¢ÆF—cà¢Çç·f–WrÓÓÒ'FöF’"ò.K¸®ZJK™şzé~[é~iˆîy›Ò"¢f–WrÓÓÒ&—FV×2"ò.‹ùYÊhZ.hZ.KÛşyJ‚"¢.jøşKˆzÉN˜;ŞiÈXë¾ZHB'ÓÂ÷à¢Æƒç·f–WrÓÓÒ'FöF’"ò.iz^[‹‚"¢f–WrÓÓÒ&—FV×2"ò.{Úîxš™{B"¢.yIşkK¾{ò'ÓÂöƒà¢ÂöF—cà¢Âö†VFW#à ¢ÆF—b6Æ74æÖSÒ'f–WrÖg&ÖR"¶W“×·f–WwÓà¢·f–WrÓÓÒ'FöF’"bb€¢ÆF—b6Æ74æÖSÒ'FöF’×f–Wr#à¢Ç6V7F–öâ6Æ74æÖSÒ'V–6²×&V6÷&BÖ6&B#à¢Æ'WGFöâG—SÒ&'WGFöâ"öä6Æ–6³×²‚’Óâ÷VåæVÂ‚'&V6÷&B"—ÓãÇ7ãî)É3Â÷7ãîŠë[Ù^iÊÎjÊKÛşyJƒÂö'WGFöãà¢ÆF—cãÇ7G&öæsç¶7F—fT—FV×2æÆVæwF‡ÓÂ÷7G&öæsãÇ7ãîj~jÚ>YÊKÛşyJƒÂ÷7ããÂöF—cà¢Â÷6V7F–öãà ¢Ç6V7F–öâ6Æ74æÖSÒ&ÖWG&–2Öw&–B"&–ÖÆ&VÃÒ.Šë‹Jnjh.XkR#à¢Æ'F–6ÆSãÇ7ãîK¸ŞYÊkX‹ÚÃÂ÷7ããÇ7G&öæsç¶ÖöæW’†7F—fUfÇVR—ÓÂ÷7G&öæsãÇ6ÖÆÃç¶7F—fT—FV×2æÆVæwF‡Òj~K‰ÎŠ[ş‹ùYÊyJƒÂ÷6ÖÆÃãÂö'F–6ÆSà¢Æ'F–6ÆSãÇ7ãî[{.{¸ş[Ù.j3Â÷7ããÇ7G&öæsç¶ÖöæW’‡6WGFÆVEfÇVR—ÓÂ÷7G&öæsãÇ6ÖÆÃç¶f–æ—6†VD—FV×2æÆVæwF‡Òj~[{.[Ù.j3Â÷6ÖÆÃãÂö'F–6ÆSà¢Æ'F–6ÆSãÇ7ãî[^Zëniz^[‹ƒÂ÷7ããÇ7G&öæsç¶ÖöæW’†F–Ç”&–ÆÇ2—ÓÂ÷7G&öæsãÇ6ÖÆÃî[›>YØ~jøşZJ“Â÷6ÖÆÃãÂö'F–6ÆSà¢Â÷6V7F–öãà ¢Ç6V7F–öâ6Æ74æÖSÒ'7W&f6RÖ6&BW6vRÖ6&B#à¢ÆF—b6Æ74æÖSÒ&6&BÖ†VF–ær#à¢ÆF—cãÇ7ãîjøşjÊKÛşyJ˜;ŞKÉ®yYYÊ‹ù˜xÃÂ÷7ããÆƒ3îiÈ‹ùKÛşyJƒÂöƒ3ãÂöF—cà¢Æ'WGFöâG—SÒ&'WGFöâ"öä6Æ–6³×²‚’Óâ²6WDÆVFvW%F"‚'&V6÷&G2"“²æf–vFR‚&ÆVFvW""“²×Óîiú^yÈ¾XZ˜:ƒÂö'WGFöãà¢ÂöF—cà¢ÆF—b6Æ74æÖSÒ'&V6÷&BÖf–ÇFW'2"&–ÖÆ&VÃÒ.KÛşyJŠë[Ù^iz^iÉşˆÈ>Y»B#à¢ÆF—b&öÆSÒ&w&÷W"&–ÖÆ&VÃÒ.[ú¾hÛ~iz^iÉşˆÈ>Y»B#à¢Æ'WGFöâ6Æ74æÖS×·&V6VçE&ævRÓÓÒ'FöF’"ò&7F—fR"¢"'ÒG—SÒ&'WGFöâ"öä6Æ–6³×²‚’Óâ6WE&V6VçE&ævR‚'FöF’"—ÓîK¸®izSÂö'WGFöãà¢Æ'WGFöâ6Æ74æÖS×·&V6VçE&ævRÓÓÒ'vVV²"ò&7F—fR"¢"'ÒG—SÒ&'WGFöâ"öä6Æ–6³×²‚’Óâ6WE&V6VçE&ævR‚'vVV²"—ÓîiÊÎYƒÂö'WGFöãà¢Æ'WGFöâ6Æ74æÖS×·&V6VçE&ævRÓÓÒ&ÖöçF‚"ò&7F—fR"¢"'ÒG—SÒ&'WGFöâ"öä6Æ–6³×²‚’Óâ6WE&V6VçE&ævR‚&ÖöçF‚"—ÓîiÊÎiÈƒÂö'WGFöãà¢Æ'WGFöâ6Æ74æÖS×·&V6VçE&ævRÓÓÒ'&Wf–÷W2"ò&7F—fR"¢"'ÒG—SÒ&'WGFöâ"öä6Æ–6³×²‚’Óâ6WE&V6VçE&ævR‚'&Wf–÷W2"—ÓîKˆ®iÈƒÂö'WGFöãà¢ÂöF—cà¢Ç6VÆV7B&–ÖÆ&VÃÒ.˜hºiÈK»Ò"fÇVS×·&V6VçE&ævRÓÓÒ&7W7FöÒ"ò&V6VçDÖöçF‚¢"'Òöä6†ævS×²†WfVçB’Óâ²–b†WfVçBçF&vWBçfÇVR’²6WE&V6VçDÖöçF‚†WfVçBçF&vWBçfÇVR“²6WE&V6VçE&ævR‚&7W7FöÒ"“²Ò×Óà¢Æ÷F–öâfÇVSÒ"#î˜hºiÈK»ÓÂö÷F–öãà¢¶f–Æ&ÆU&V6÷&DÖöçF‡2æÖ‚†ÖöçF‚’ÓâÆ÷F–öâfÇVS×¶ÖöçF‡Ò¶W“×¶ÖöçF‡Óç¶ÖöçF„Æ&VÂ†ÖöçF‚—ÓÂö÷F–öãâ—Ğ¢Â÷6VÆV7Cà¢ÂöF—cà¢ÆF—b6Æ74æÖSÒ'W6vRÖÆ—7B#à¢·&V6VçE&V6÷&G2ç6Æ–6RƒÂb’æÖ‚‡&V6÷&B’Óâ°¢6öç7B&V6÷&D—FV×2Ò&V6÷&Bæ—FVÔ–G2æÖ‚†–B’Óâ—FVÔ'”–B†–B’’æf–ÇFW"‚†—FVÒ“¢—FVÒ—27Fö6´—FVÒÓâ&ööÆVâ†—FVÒ’“°¢6öç7BW6vUFW‡BÒ&V6÷&D—FV×2æÆVæwF‚ÓÓÒ¢ò[{.KÛşyJ‚G·&V6÷&D—FV×5³ÒçW6T6÷VçGÒjÊ ¢¢&V6÷&D—FV×2æÆVæwF‚â¢òKÛşyJjÊi[ûÉ¢G·&V6÷&D—FV×2æÖ‚†—FVÒ’ÓâG¶—FVÒææÖWÒG¶—FVÒçW6T6÷VçGÒjÊ’æ¦ö–â‚"+r"—Ö ¢¢.xšY8[{.z{¾™šB#°¢&WGW&â€¢Æ'F–6ÆR¶W“×·&V6÷&Bæ–GÓà¢ÇF–ÖSãÆ#ç·&V6÷&DF’‡&V6÷&BæFFR—ÓÂö#ãÇ7ãç·&V6÷&EF–ÖR‡&V6÷&BæFFR—ÓÂ÷7ããÂ÷F–ÖSà¢ÆF—cãÆƒCç·&V6÷&D—FV×2æÖ‚†—FVÒ’Óâ—FVÒææÖR’æ¦ö–â‚.8"’ÇÂ.xšY8[{.z{¾™šB'ÓÂöƒCãÇç·W6vUFW‡GÓÂ÷ãÂöF—cà¢ÆF—b6Æ74æÖSÒ'W6vR×&÷rÖ7F–öç2#ãÆ'WGFöâG—SÒ&'WGFöâ"öä6Æ–6³×²‚’ÓâVF—E&V6÷&B‡&V6÷&B—Óî{Én‹éÂö'WGFöããÂöF—cà¢Âö'F–6ÆSà¢“°¢Ò—Ğ¢·&V6VçE&V6÷&G2æÆVæwF‚ÓÓÒbbÆF—b6Æ74æÖSÒ'W6vRÖV×G’#î‹ùKŠ®i{n™{Një^‹ùk*iÈKÛşyJŠë[ÙSÂöF—cçĞ¢ÂöF—cà¢Â÷6V7F–öãà¢ÂöF—cà¢—Ğ ¢·f–WrÓÓÒ&—FV×2"bb€¢ÆF—b6Æ74æÖSÒ&—FV×2×f–Wr#à¢ÆF—b6Æ74æÖSÒ&–çfVçF÷'’×FööÆ&"#à¢¶'VÆµ6VÆV7FVD–G2æÆVæwF‚âbbÆ'WGFöâ6Æ74æÖSÒ&'VÆ²×7V&Ö—B"G—SÒ&'WGFöâ"öä6Æ–6³×·7V&Ö—D'VÆµW6WÓî)É2hùKªNKÛşyJûÈ‡¶'VÆµ6VÆV7FVD–G2æÆVæwF‡ŞûÈ“Âö'WGFöãçĞ¢Æ'WGFöâG—SÒ&'WGFöâ"öä6Æ–6³×²‚’Óâ÷VåæVÂ‚&–×÷'B"—ÓãÇ7ãî)j3Â÷7ãâZûÎXZ^Šê.XÙ^hŠ®Y»ãÂö'WGFöãà¢Æ'WGFöâG—SÒ&'WGFöâ"öä6Æ–6³×²‚’Óâ÷VåæVÂ‚&—FVÒ"—ÓãÇ7ãîûÈ³Â÷7ãâk{¾XªxšY8Âö'WGFöãà¢ÂöF—cà¢ÆF—b6Æ74æÖSÒ&–çfVçF÷'’Öw&–B#à¢¶7F—fT—FV×2æÖ‚†—FVÒ’Óâ€¢Æ'F–6ÆR6Æ74æÖS×¶–çfVçF÷'’Ö6&B6ö×7BÖ–çfVçF÷'’Ö6&BG¶'VÆµ6VÆV7FVD–G2æ–æ6ÇVFW2†—FVÒæ–B’ò&'VÆ²×6VÆV7FVB"¢"'ÖÒ¶W“×¶—FVÒæ–GÓà¢Æ'WGFöâ6Æ74æÖSÒ&'VÆ²Ö6†V6²"G—SÒ&'WGFöâ"&–ÖÆ&VÃ×¶˜hº’G¶—FVÒææÖWÖÒ&–×&W76VC×¶'VÆµ6VÆV7FVD–G2æ–æ6ÇVFW2†—FVÒæ–B—ÒF—6&ÆVC×²6å&V6÷&EW6R†—FVÒ—Òöä6Æ–6³×²‚’ÓâFövvÆT'VÆµ6VÆV7FVB†—FVÒæ–B—Óà¢¶'VÆµ6VÆV7FVD–G2æ–æ6ÇVFW2†—FVÒæ–B’ò.)É2"¢"'Ğ¢Âö'WGFöãà¢Ç7â6Æ74æÖS×¶—FVÒÖvÇ—‚Æ&vRG¶6FVv÷'”6Æ72†—FVÒæ6FVv÷'’—ÖÓç¶—FVÒææÖRç6Æ–6RƒÂ—ÓÂ÷7ãà¢ÆF—b6Æ74æÖSÒ&–çfVçF÷'’ÖÖ–â#à¢ÆF—b6Æ74æÖSÒ&–çfVçF÷'’ÖæÖRÖÆ–æR#à¢Æƒ3ç¶—FVÒææÖWÓÂöƒ3à¢Ç7â6Æ74æÖSÒ'VæF–ær×Fr#ç¶—FVÒçF÷FÅW6W2ò†—FVÒçW6T6÷VçBãÒ—FVÒçF÷FÅW6W2ò.jÊi[[{.kº"¢XšKÙ’G¶—FVÒçF÷FÅW6W2Ò—FVÒçW6T6÷VçGÒjÊ’¢†—FVÒçW6T6÷VçBÓÓÒò.zØ[è^KÛşyJ‚"¢.KÛşyJKŠÒ"—ÓÂ÷7ãà¢ÂöF—cà¢Ç7â6Æ74æÖSÒ&—FVÒÖÖWF#çµ¶—FVÒç6÷W&6RÂ—FVÒæ6FVv÷'’Â—FVÒç7V5Òæf–ÇFW"„&ööÆVâ’æ¦ö–â‚"+r"—ÓÂ÷7ãà¢ÆF—b6Æ74æÖSÒ&—FVÒ×7VÖÖ'’#à¢Ç7G&öæsç¶ÖöæW’†—FVÒæÖ÷VçB—ÓÂ÷7G&öæsà¢Ç7ãç¶—FVÒçF÷FÅW6W2ò[{.yJ‚G¶—FVÒçW6T6÷VçGÒòG¶—FVÒçF÷FÅW6W7ÒjÊ¢[{.KÛşyJ‚G¶—FVÒçW6T6÷VçGÒjÊÓÂ÷7ãà¢¶—FVÒçF÷FÅW6W2òÇ7ãç¶ÖöæW’†—FVÒæÖ÷VçBò—FVÒçF÷FÅW6W2—ÒòjÊÂ÷7ãâ¢—FVÒçW6T6÷VçBâbbÇ7ãîš(NŠê¶ÖöæW’†—FVÒæÖ÷VçBò—FVÒçW6T6÷VçB—ÒòjÊÂ÷7ãçĞ¢ÂöF—cà¢ÂöF—cà¢ÆF—b6Æ74æÖSÒ&–çfVçF÷'’Ö6öçG&öÇ2#à¢Æ'WGFöâ6Æ74æÖSÒ'W6RÖ'WGFöâ"G—SÒ&'WGFöâ"F—6&ÆVC×²6å&V6÷&EW6R†—FVÒ—Òöä6Æ–6³×²‚’ÓâV–6µW6R†—FVÒæ–B—Óç¶6å&V6÷&EW6R†—FVÒ’ò.Šë[Ù^KÛşyJ‚"¢.[{.‹ëîjÊi['ÓÂö'WGFöãà¢ÆFWF–Ç26Æ74æÖSÒ&Ö÷&RÖÖVçR#à¢Ç7VÖÖ'’&–ÖÆ&VÃ×¶zêynûÉ¢G¶—FVÒææÖWÖÓîzêycÂ÷7VÖÖ'“à¢ÆF—cà¢Æ'WGFöâG—SÒ&'WGFöâ"öä6Æ–6³×²‚’Óâ6†ævUF÷FÅW6W2†—FVÒæ–B—Óç¶—FVÒçF÷FÅW6W2ò.KúîiKh¾jÊi["¢.Šëî{Úîh¾jÊi['ÓÂö'WGFöãà¢Æ'WGFöâG—SÒ&'WGFöâ"öä6Æ–6³×²‚’Óâf–æ—6„—FVÒ†—FVÒæ–B—ÓîyJZèÎ{¹>zésÂö'WGFöãà¢Æ'WGFöâ6Æ74æÖSÒ&FVÆWFRÖ7F–öâ"G—SÒ&'WGFöâ"öä6Æ–6³×²‚’ÓâFVÆWFT—FVÒ†—FVÒæ–B—ÓîXŠ™šNxšY8Âö'WGFöãà¢ÂöF—cà¢ÂöFWF–Ç3à¢ÂöF—cà¢Âö'F–6ÆSà¢’—Ğ¢¶7F—fT—FV×2æÆVæwF‚ÓÓÒbbÆF—b6Æ74æÖSÒ&V×G’Ö6&B#ãÇ7ãî)x³Â÷7ããÆ#î{Úîxš™{Ni¨.i{niŠşz›®y¨CÂö#ãÇ6ÖÆÃîk{¾KˆK»nK‰ÎŠ[şûÈÎ[XúşKº^[ÈZx¾Šë[Ù^jøşjÊKÛşyJ8#Â÷6ÖÆÃãÂöF—cçĞ¢ÂöF—cà¢ÂöF—cà¢—Ğ ¢·f–WrÓÓÒ&ÆVFvW""bb€¢ÆF—b6Æ74æÖSÒ&ÆVFvW"×f–Wr#à¢Ç6V7F–öâ6Æ74æÖSÒ&ÆVFvW"×7VÖÖ'’#à¢ÆF—cãÇ7ãîXZ˜:[{.zé~kˆSÂ÷7ããÇ7G&öæsç¶ÖöæW’‡6WGFÆVEfÇVR—ÓÂ÷7G&öæsãÂöF—cà¢ÆF—cãÇ7ãîyYKˆ¾y¨NKÛşyJŠë[ÙSÂ÷7ããÇ7G&öæsç¶FFç&V6÷&G2æÆVæwF‡ÓÇ6ÖÆÃâY¹ãÂ÷6ÖÆÃãÂ÷7G&öæsãÂöF—cà¢ÆF—cãÇ7ãîY»®Zé®[È™HòZJ“Â÷7ããÇ7G&öæsç¶ÖöæW’†F–Ç”&–ÆÇ2—ÓÂ÷7G&öæsãÂöF—cà¢Â÷6V7F–öãà ¢ÆF—b6Æ74æÖSÒ'6VvÖVçFVB"&öÆSÒ'F&Æ—7B"&–ÖÆ&VÃÒ.yIşkK¾{şXˆn{²#à¢Æ'WGFöâ6Æ74æÖS×¶ÆVFvW%F"ÓÓÒ'&V6÷&G2"ò&7F—fR"¢"'Ò&öÆSÒ'F""G—SÒ&'WGFöâ"öä6Æ–6³×²‚’Óâ6WDÆVFvW%F"‚'&V6÷&G2"—ÓîiÈXècÂö'WGFöãà¢Æ'WGFöâ6Æ74æÖS×¶ÆVFvW%F"ÓÓÒ'6WGFÆVB"ò&7F—fR"¢"'Ò&öÆSÒ'F""G—SÒ&'WGFöâ"öä6Æ–6³×²‚’Óâ6WDÆVFvW%F"‚'6WGFÆVB"—Óî[{.[Ù.j3Âö'WGFöãà¢Æ'WGFöâ6Æ74æÖS×¶ÆVFvW%F"ÓÓÒ&&–ÆÇ2"ò&7F—fR"¢"'Ò&öÆSÒ'F""G—SÒ&'WGFöâ"öä6Æ–6³×²‚’Óâ6WDÆVFvW%F"‚&&–ÆÇ2"—Óî[^Zën‹JnXÙSÂö'WGFöãà¢ÂöF—cà ¢¶ÆVFvW%F"ÓÓÒ'&V6÷&G2"bb€¢Ç6V7F–öâ6Æ74æÖSÒ&6ÆVæF"×æVÂ#à¢ÆF—b6Æ74æÖSÒ&6ÆVæF"Ö†VB#à¢Æ'WGFöâG—SÒ&'WGFöâ"öä6Æ–6³×²‚’ÓâÖ÷fT6ÆVæF$ÖöçF‚‚Ó—Ò&–ÖÆ&VÃÒ.Kˆ®KŠ®iÈ‚#î(“Âö'WGFöãà¢ÆF—cãÇ7ãîyIşkK¾iÈXècÂ÷7ããÆƒ#ç¶6ÆVæF$ÖöçF‚ævWDgVÆÅ–V"‚—Ş[›B¶6ÆVæF$ÖöçF‚ævWDÖöçF‚‚’²ŞiÈƒÂöƒ#ãÂöF—cà¢Æ'WGFöâG—SÒ&'WGFöâ"öä6Æ–6³×²‚’ÓâÖ÷fT6ÆVæF$ÖöçF‚ƒ—Ò&–ÖÆ&VÃÒ.Kˆ¾KŠ®iÈ‚#î(£Âö'WGFöãà¢ÂöF—cà ¢ÆF—b6Æ74æÖSÒ&6ÆVæF"×vVV¶F—2"&–Ö†–FFVãÒ'G'VR#à¢µ²~KˆrÂ~K¨ÂrÂ~Kˆ’rÂ~Y¹²rÂ~K©BrÂ~XZÒrÂ~izRuÒæÖ‚†F’’ÓâÇ7â¶W“×¶F—Óç¶F—ÓÂ÷7ãâ—Ğ¢ÂöF—cà¢ÆF—b6Æ74æÖSÒ&6ÆVæF"Öw&–B#à¢¶6ÆVæF$6VÆÇ2æÖ‚†¶W’Â–æFW‚’Óâ¶W’ò€¢Æ'WGFöâ6Æ74æÖS×¶G·6VÆV7FVDFFRÓÓÒ¶W’ò'6VÆV7FVB"¢"'ÒG¶¶W’ÓÓÒFöF’‚’ò'FöF’"¢"'ÖÒG—SÒ&'WGFöâ"¶W“×¶¶W—Òöä6Æ–6³×²‚’Óâ6WE6VÆV7FVDFFR†¶W’—Óà¢Æ#ç´çVÖ&W"†¶W’ç6Æ–6R‚Ó"’—ÓÂö#à¢²†6ÆVæF%F÷FÇ5¶¶W•ÓòæÆÆö6FVBóò’âbbÇ7â6Æ74æÖSÒ&6ÆVæF"ÖÆÆö6FVB#îXˆb·6†÷'DÖöæW’†6ÆVæF%F÷FÇ5¶¶W•ÒæÆÆö6FVB—ÓÂ÷7ãçĞ¢²†6ÆVæF%F÷FÇ5¶¶W•Óòç–Bóò’âbbÇ7â6Æ74æÖSÒ&6ÆVæF"×–B#îK¹‚·6†÷'DÖöæW’†6ÆVæF%F÷FÇ5¶¶W•Òç–B—ÓÂ÷7ãçĞ¢²†6ÆVæF%F÷FÇ5¶¶W•ÓòçVæF–æróò’âbbÇ6ÖÆÃç¶6ÆVæF%F÷FÇ5¶¶W•ÒçVæF–æwÒzÉN[è^{¹>zésÂ÷6ÖÆÃçĞ¢Âö'WGFöãà¢’¢Æ’¶W“×¶&Ææ²ÒG¶–æFW‡ÖÒóâ—Ğ¢ÂöF—cà ¢ÆF—b6Æ74æÖSÒ&6ÆVæF"ÖÆVvVæB#ãÇ7ããÆ’óî[Ù>ZJXˆni£Â÷7ããÇ7ããÆ’óîZéî™˜^iJşK¹ƒÂ÷7ããÂöF—cà ¢ÆF—b6Æ74æÖSÒ&F’ÖFWF–Â#à¢ÆF—b6Æ74æÖSÒ&F’ÖFWF–ÂÖ†VB#à¢ÆF—cãÇ7ãç·6VÆV7FVDFFRç&WÆ6TÆÂ‚rÒrÂrâr—ÓÂ÷7ããÆƒ3î[Ù>iz^iˆî{¸cÂöƒ3ãÂöF—cà¢ÆF—b6Æ74æÖSÒ&F’×F÷FÇ2#ãÇ7ãîXˆni£Ç7G&öæsç¶ÖöæW’‡6VÆV7FVEF÷FÇ2æÆÆö6FVB—ÓÂ÷7G&öæsãÂ÷7ããÇ7ãîiJşK¹ƒÇ7G&öæsç¶ÖöæW’‡6VÆV7FVEF÷FÇ2ç–B—ÓÂ÷7G&öæsãÂ÷7ããÂöF—cà¢ÂöF—cà ¢ÆF—b6Æ74æÖSÒ&F’ÖFWF–ÂÖw&–B#à¢ÆF—cà¢ÆƒCî[Ù>ZJXˆni£ÂöƒCà¢·6VÆV7FVE&V6÷&G2æÖ‚‡&V6÷&B’Óâ°¢6öç7B6WGFÆVE'G2Ò&V6÷&Bæ—FVÔ–G2æÖ‚†–B’Óâ—FVÔ'”–B†–B’’æf–ÇFW"‚†—FVÒ“¢—FVÒ—27Fö6´—FVÒÓâ&ööÆVâ†—FVÒ’“°¢6öç7BÆÆö6FVBÒ6WGFÆVE'G2ç&VGV6R‚‡7VÒÂ—FVÒ’Óâ7VÒ²—FVÕ6†&R†—FVÒ’Â“°¢6öç7BVæF–ærÒ6WGFÆVE'G2ç6öÖR‚†—FVÒ’Óâ—FVÕ6†&R†—FVÒ’ÓÓÒ“°¢&WGW&âÆ'F–6ÆR¶W“×·&V6÷&Bæ–GÓãÆF—cãÆ#ç·&V6÷&BçF—FÆWÓÂö#ãÇ6ÖÆÃç·&V6÷&EF–ÖR‡&V6÷&BæFFR—Ò+r·6WGFÆVE'G2æÖ‚†—FVÒ’Óâ—FVÒææÖR’æ¦ö–â‚~8r—ÓÂ÷6ÖÆÃãÂöF—cãÇ7G&öæsç·VæF–ærò†ÆÆö6FVBâòG¶ÖöæW’†ÆÆö6FVB—Ò²[è^{¹>zév¢.[è^{¹>zér"’¢ÖöæW’†ÆÆö6FVB—ÓÂ÷7G&öæsãÂö'F–6ÆSã°¢Ò—Ğ¢¶FFæ&–ÆÇ2æf–ÇFW"‚†&–ÆÂ’Óâ&–ÆÄ6÷fW'4FFR†&–ÆÂÂ6VÆV7FVDFFR’’æÖ‚†&–ÆÂ’Óâ€¢Æ'F–6ÆR¶W“×¶6†&RÒG¶&–ÆÂæ–GÖÓãÆF—cãÆ#ç¶&–ÆÂææÖWÓÂö#ãÇ6ÖÆÃç¶&–ÆÄÖöFTöb†&–ÆÂ’ÓÓÒ'÷7G–B"ò.‹JniÉşŠ^zér"¢.KÙš)Şkhˆ	r'Ò+rzÊÂ´ÖF‚ç&÷VæB‚†FFTg&öÔ¶W’‡6VÆV7FVDFFR’ævWEF–ÖR‚’ÒFFTg&öÔ¶W’†&–ÆÅ7F'B†&–ÆÂ’’ævWEF–ÖR‚’’òƒcC’²ÒZJ“Â÷6ÖÆÃãÂöF—cãÇ7G&öæsç¶ÖöæW’†&–ÆÄF–Ç•6†&R†&–ÆÂ’óò—ÓÂ÷7G&öæsãÂö'F–6ÆSà¢’—Ğ¢¶FFæ&–ÆÇ2æf–ÇFW"‚†&–ÆÂ’Óâ&–ÆÄÖöFTöb†&–ÆÂ’ÓÓÒ'&W–B"bb&–ÆÄF–Ç•6†&R†&–ÆÂ’ÓÓÒçVÆÂbbFFT¶W’†&–ÆÂæFFR’ÓÓÒ6VÆV7FVDFFR’æÖ‚†&–ÆÂ’ÓâÆ'F–6ÆR¶W“×¶VæF–ærÒG¶&–ÆÂæ–GÖÓãÆF—cãÆ#ç¶&–ÆÂææÖWÓÂö#ãÇ6ÖÆÃîzØ[è^i»NikyK^‹KKÙš)ÓÂ÷6ÖÆÃãÂöF—cãÇ7G&öæsî[è^{¹>zésÂ÷7G&öæsãÂö'F–6ÆSâ—Ğ¢·6VÆV7FVE&V6÷&G2æÆVæwF‚ÓÓÒbbFFæ&–ÆÇ2æf–ÇFW"‚†&–ÆÂ’Óâ&–ÆÄ6÷fW'4FFR†&–ÆÂÂ6VÆV7FVDFFR’ÇÂ†&–ÆÄÖöFTöb†&–ÆÂ’ÓÓÒ'&W–B"bb&–ÆÄF–Ç•6†&R†&–ÆÂ’ÓÓÒçVÆÂbbFFT¶W’†&–ÆÂæFFR’ÓÓÒ6VÆV7FVDFFR’’æÆVæwF‚ÓÓÒbbÇî[Ù>ZJk*iÈXˆni®Šë[ÙSÂ÷çĞ¢ÂöF—cà ¢ÆF—cà¢ÆƒCîZéî™˜^iJşK¹ƒÂöƒCà¢·6VÆV7FVEW&6†6W2æÖ‚†—FVÒ’ÓâÆ'F–6ÆR¶W“×¶—FVÒæ–GÓãÆF—cãÆ#ç¶—FVÒææÖWÓÂö#ãÇ6ÖÆÃç¶—FVÒæ6FVv÷'—ÓÂ÷6ÖÆÃãÂöF—cãÇ7G&öæsç¶ÖöæW’†—FVÒæÖ÷VçB—ÓÂ÷7G&öæsãÂö'F–6ÆSâ—Ğ¢·6VÆV7FVD&–ÆÇ2æÖ‚†&–ÆÂ’ÓâÆ'F–6ÆR¶W“×¶&–ÆÂæ–GÓãÆF—cãÆ#ç¶&–ÆÂææÖWÓÂö#ãÇ6ÖÆÃç¶&–ÆÄÖöFTöb†&–ÆÂ’ÓÓÒ'÷7G–B"ò.‹JnXÙ^iJşK¹‚"¢.yK^‹KXX^XÂ'ÓÂ÷6ÖÆÃãÂöF—cãÇ7G&öæsç¶ÖöæW’†&–ÆÂæÖ÷VçB—ÓÂ÷7G&öæsãÂö'F–6ÆSâ—Ğ¢·6VÆV7FVEW&6†6W2æÆVæwF‚ÓÓÒbb6VÆV7FVD&–ÆÇ2æÆVæwF‚ÓÓÒbbÇî[Ù>ZJk*iÈZéî™˜^iJşK¹ƒÂ÷çĞ¢m¢G§²ÚîÆ­yĞ         </div>
+    const totals: Record<string, { allocated: number; paid: number; pending: number }> = {};
+    const ensure = (key: string) => totals[key] ?? (totals[key] = { allocated: 0, paid: 0, pending: 0 });
+
+    data.items.forEach((item) => { ensure(dateKey(item.createdAt)).paid += item.amount; });
+
+    data.records.forEach((record) => {
+      const day = ensure(dateKey(record.date));
+      record.itemIds.forEach((id) => {
+        const item = data.items.find((value) => value.id === id);
+        if (!item) return;
+        if (itemShare(item) > 0) day.allocated += itemShare(item);
+        else day.pending += 1;
+      });
+    });
+
+    data.bills.forEach((bill) => {
+      const paidDate = dateKey(bill.date);
+      ensure(paidDate).paid += bill.amount;
+      const dailyShare = billDailyShare(bill);
+      const end = billEnd(bill);
+      if (dailyShare === null || !end) {
+        ensure(paidDate).pending += 1;
+        return;
+      }
+      const start = billStart(bill);
+      const days = inclusiveDays(start, end);
+      for (let index = 0; index < days; index += 1) {
+        ensure(shiftDate(start, index)).allocated += dailyShare;
+      }
+    });
+
+    return totals;
+  }, [data]);
+
+  const calendarCells = useMemo(() => {
+    const first = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth(), 1);
+    const leading = (first.getDay() + 6) % 7;
+    const days = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() + 1, 0).getDate();
+    return [...Array.from({ length: leading }, () => null), ...Array.from({ length: days }, (_, index) => dateKey(new Date(calendarMonth.getFullYear(), calendarMonth.getMonth(), index + 1)))];
+  }, [calendarMonth]);
+
+  const selectedTotals = calendarTotals[selectedDate] ?? { allocated: 0, paid: 0, pending: 0 };
+  const selectedRecords = data.records.filter((record) => dateKey(record.date) === selectedDate);
+  const selectedPurchases = data.items.filter((item) => dateKey(item.createdAt) === selectedDate);
+  const selectedBills = data.bills.filter((bill) => dateKey(bill.date) === selectedDate);
+
+  function openPanel(nextPanel: Exclude<Panel, null>) {
+    if (nextPanel === "record") {
+      setEditingRecordId(null);
+      setSelectedIds([]);
+      setFinishIds([]);
+      setRecordTitle("ä»Šå¤©è¿™é¡¿");
+      setRecordDateTime(localDateTimeInputValue());
+    }
+    if (nextPanel === "import") {
+      setImportDrafts([]);
+      setImportStatus("idle");
+      setImportProgress(0);
+      setImportMessage("");
+      setImportDate(today());
+      setImportPreview("");
+    }
+    if (nextPanel === "bill") {
+      setEditingBillId(null);
+      setBillName("");
+      setBillAmount("");
+      setBillMode("postpaid");
+      setBillDate(today());
+      setBillStartDate(today());
+      setBillEndDate(today());
+      setBillOpeningBalance("0");
+      setBillRemainingBalance("");
+      setBillBalanceDate(today());
+    }
+    setPanel(nextPanel);
+  }
+
+  async function readOrderScreenshot(file?: File) {
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      setImportStatus("error");
+      setImportMessage("è¯·é€‰æ‹©è®¢å•æˆªå›¾å›¾ç‰‡");
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = () => setImportPreview(String(reader.result ?? ""));
+    reader.readAsDataURL(file);
+    setImportStatus("reading");
+    setImportProgress(0.04);
+    setImportMessage("æ­£åœ¨è¯»å–æˆªå›¾ä¸­çš„å•†å“ä¿¡æ¯");
+
+    try {
+      const { createWorker } = await import("tesseract.js");
+      const worker = await createWorker(["chi_sim", "eng"], undefined, {
+        logger: (message) => {
+          if (typeof message.progress === "number") setImportProgress(message.progress);
+        },
+      });
+      try {
+        const result = await worker.recognize(file);
+        const parsed = parseOrderScreenshot(result.data.text);
+        if (parsed.length === 0) {
+          setImportStatus("error");
+          setImportMessage("æš‚æ—¶æ²¡æœ‰è¯†åˆ«åˆ°å•†å“ï¼Œè¯·æ¢ä¸€å¼ æ›´æ¸…æ™°ã€åŒ…å«â€œå®ä»˜â€é‡‘é¢çš„è®¢å•æˆªå›¾");
+          return;
+        }
+        setImportDrafts(parsed);
+        setImportStatus("review");
+        setImportMessage(`è¯†åˆ«åˆ° ${parsed.length} ä»¶å•†å“ï¼Œè¯·ç¡®è®¤åæ·»åŠ `);
+      } finally {
+        await worker.terminate();
+      }
+    } catch {
+      setImportStatus("error");
+      setImportMessage("å›¾ç‰‡è¯†åˆ«æ²¡æœ‰å®Œæˆï¼Œè¯·æ£€æŸ¥ç½‘ç»œåé‡è¯•");
+    }
+  }
+
+  function updateImportDraft(id: string, patch: Partial<ImportCandidate>) {
+    setImportDrafts((current) => current.map((item) => item.id === id ? { ...item, ...patch } : item));
+  }
+
+  function confirmImportedItems(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const validDrafts = importDrafts.filter((item) => item.name.trim() && Number(item.amount) > 0);
+    if (validDrafts.length === 0) return;
+    const timestamp = Date.now();
+    const importedItems: StockItem[] = validDrafts.map((item, index) => ({
+      id: `item-${timestamp}-${index}`,
+      name: item.name.trim(),
+      amount: Number(item.amount),
+      category: item.category,
+      spec: [item.spec.trim(), Number(item.quantity) > 1 ? `${item.quantity} ä»¶` : ""].filter(Boolean).join(" Â· "),
+      source: "è®¢å•æˆªå›¾",
+      useCount: 0,
+      totalUses: Number(item.totalUses) > 0 ? Math.max(1, Math.round(Number(item.totalUses))) : undefined,
+      status: "active",
+      createdAt: importDate,
+    }));
+    setData((current) => ({ ...current, items: [...importedItems, ...current.items] }));
+    setPanel(null);
+    setView("items");
+  }
+
+  function editRecord(record: UseRecord) {
+    const recordDate = new Date(record.date);
+    setEditingRecordId(record.id);
+    setSelectedIds(record.itemIds.filter((id) => data.items.some((item) => item.id === id)));
+    setFinishIds([]);
+    setRecordTitle(record.title);
+    setRecordDateTime(Number.isNaN(recordDate.getTime()) ? localDateTimeInputValue() : localDateTimeInputValue(recordDate));
+    setPanel("record");
+  }
+
+  function addItem(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const amount = Number(itemAmount);
+    const totalUses = itemUsePlan === "known" ? Math.max(1, Math.round(Number(itemTotalUses))) : undefined;
+    if (!itemName.trim() || amount <= 0 || (itemUsePlan === "known" && !Number(itemTotalUses))) return;
+    const next: StockItem = {
+      id: `item-${Date.now()}`,
+      name: itemName.trim(),
+      amount,
+      category: itemCategory,
+      useCount: 0,
+      totalUses,
+      status: "active",
+      createdAt: itemDate,
+    };
+    setData((current) => ({ ...current, items: [next, ...current.items] }));
+    setItemName("");
+    setItemAmount("");
+    setItemCategory("é£Ÿæ");
+    setItemDate(today());
+    setItemUsePlan("unknown");
+    setItemTotalUses("");
+    setPanel(null);
+    setView("items");
+  }
+
+  function toggleSelected(id: string) {
+    setSelectedIds((current) => current.includes(id) ? current.filter((value) => value !== id) : [...current, id]);
+    if (selectedIds.includes(id)) setFinishIds((current) => current.filter((value) => value !== id));
+  }
+
+  function toggleFinished(id: string) {
+    setFinishIds((current) => current.includes(id) ? current.filter((value) => value !== id) : [...current, id]);
+  }
+
+  function saveRecord(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (selectedIds.length === 0) return;
+    const chosenDate = new Date(recordDateTime);
+    const recordDate = Number.isNaN(chosenDate.getTime()) ? nowTimestamp() : chosenDate.toISOString();
+    setData((current) => {
+      if (editingRecordId) {
+        const existing = current.records.find((record) => record.id === editingRecordId);
+        if (!existing) return current;
+        const previousIds = new Set(existing.itemIds);
+        const nextIds = new Set(selectedIds);
+        return {
+          ...current,
+          items: current.items.map((item) => {
+            const wasUsed = previousIds.has(item.id);
+            const isUsed = nextIds.has(item.id);
+            if (wasUsed === isUsed) return item;
+            const nextCount = Math.max(0, item.useCount + (isUsed ? 1 : -1));
+            return { ...item, useCount: item.totalUses ? Math.min(item.totalUses, nextCount) : nextCount };
+          }),
+          records: current.records.map((record) => record.id === editingRecordId
+            ? { ...record, title: recordTitle.trim() || "ä¸€æ¬¡ä½¿ç”¨", itemIds: selectedIds, date: recordDate }
+            : record),
+        };
+      }
+
+      return {
+        ...current,
+        items: current.items.map((item) => selectedIds.includes(item.id)
+          ? {
+              ...item,
+              useCount: item.totalUses ? Math.min(item.totalUses, item.useCount + 1) : item.useCount + 1,
+              status: finishIds.includes(item.id) ? "finished" : item.status,
+              finishedAt: finishIds.includes(item.id) ? recordDate : item.finishedAt,
+            }
+          : item),
+        records: [{ id: `record-${Date.now()}`, title: recordTitle.trim() || "ä¸€æ¬¡ä½¿ç”¨", itemIds: selectedIds, date: recordDate }, ...current.records],
+      };
+    });
+    setPanel(null);
+    setEditingRecordId(null);
+    if (!editingRecordId) setView("today");
+  }
+
+  function quickUse(id: string) {
+    const target = data.items.find((item) => item.id === id);
+    if (!target || !canRecordUse(target)) return;
+    setData((current) => ({
+      ...current,
+      items: current.items.map((item) => item.id === id ? { ...item, useCount: item.totalUses ? Math.min(item.totalUses, item.useCount + 1) : item.useCount + 1 } : item),
+      records: [{ id: `record-${Date.now()}`, title: "å¿«é€Ÿè®°å½•", itemIds: [id], date: nowTimestamp() }, ...current.records],
+    }));
+    setBulkSelectedIds((current) => current.filter((value) => value !== id));
+  }
+
+  function toggleBulkSelected(id: string) {
+    const target = data.items.find((item) => item.id === id);
+    if (!target || !canRecordUse(target)) return;
+    setBulkSelectedIds((current) => current.includes(id) ? current.filter((value) => value !== id) : [...current, id]);
+  }
+
+  function submitBulkUse() {
+    if (bulkSelectedIds.length === 0) return;
+    const recordDate = nowTimestamp();
+    const chosenIds = bulkSelectedIds.filter((id) => {
+      const item = data.items.find((value) => value.id === id);
+      return item && canRecordUse(item);
+    });
+    if (chosenIds.length === 0) {
+      setBulkSelectedIds([]);
+      return;
+    }
+    setData((current) => ({
+      ...current,
+      items: current.items.map((item) => chosenIds.includes(item.id) ? { ...item, useCount: item.totalUses ? Math.min(item.totalUses, item.useCount + 1) : item.useCount + 1 } : item),
+      records: [{ id: `record-${Date.now()}`, title: "æ‰¹é‡ä½¿ç”¨", itemIds: chosenIds, date: recordDate }, ...current.records],
+    }));
+    setBulkSelectedIds([]);
+  }
+
+  function finishItem(id: string) {
+    setData((current) => ({
+      ...current,
+      items: current.items.map((item) => item.id === id
+        ? { ...item, status: "finished", useCount: Math.max(1, item.useCount), finishedAt: today() }
+        : item),
+    }));
+    setBulkSelectedIds((current) => current.filter((value) => value !== id));
+  }
+
+  function changeTotalUses(id: string) {
+    const item = data.items.find((value) => value.id === id);
+    if (!item) return;
+    const answer = window.prompt("å¡«å†™æ€»å…±å¯ä»¥ä½¿ç”¨å‡ æ¬¡ï¼›ç•™ç©ºåˆ™æ”¹ä¸ºæ¬¡æ•°ä¸ç¡®å®šã€‚", item.totalUses ? String(item.totalUses) : "");
+    if (answer === null) return;
+    if (!answer.trim()) {
+      setData((current) => ({ ...current, items: current.items.map((value) => value.id === id ? { ...value, totalUses: undefined } : value) }));
+      return;
+    }
+    const nextTotal = Math.round(Number(answer));
+    if (!Number.isFinite(nextTotal) || nextTotal < 1) return;
+    setData((current) => ({
+      ...current,
+      items: current.items.map((value) => value.id === id ? { ...value, totalUses: Math.max(value.useCount, nextTotal) } : value),
+    }));
+  }
+
+  function deleteItem(id: string) {
+    const item = data.items.find((value) => value.id === id);
+    if (!item || !window.confirm(`ç¡®å®šåˆ é™¤â€œ${item.name}â€å—ï¼Ÿç›¸å…³ä½¿ç”¨è®°å½•ä¹Ÿä¼šä¸€èµ·è°ƒæ•´ã€‚`)) return;
+    setData((current) => ({
+      ...current,
+      items: current.items.filter((value) => value.id !== id),
+      records: current.records
+        .map((record) => ({ ...record, itemIds: record.itemIds.filter((itemId) => itemId !== id) }))
+        .filter((record) => record.itemIds.length > 0),
+    }));
+    setBulkSelectedIds((current) => current.filter((value) => value !== id));
+  }
+
+  function deleteBill(id: string) {
+    const bill = data.bills.find((value) => value.id === id);
+    if (!bill || !window.confirm(`ç¡®å®šåˆ é™¤â€œ${bill.name}â€å—ï¼Ÿ`)) return;
+    setData((current) => ({ ...current, bills: current.bills.filter((value) => value.id !== id) }));
+  }
+
+  function editBill(bill: UtilityBill) {
+    setEditingBillId(bill.id);
+    setBillName(bill.name);
+    setBillAmount(String(bill.amount));
+    setBillMode(billModeOf(bill));
+    setBillDate(dateKey(bill.date));
+    setBillStartDate(billStart(bill));
+    setBillEndDate(billEnd(bill) || dateKey(bill.date));
+    setBillOpeningBalance(String(bill.openingBalance ?? 0));
+    setBillRemainingBalance(typeof bill.remainingBalance === "number" ? String(bill.remainingBalance) : "");
+    setBillBalanceDate(bill.balanceDate ? dateKey(bill.balanceDate) : today());
+    setPanel("bill");
+  }
+
+  function saveBill(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const amount = Number(billAmount);
+    if (!billName.trim() || amount <= 0) return;
+    if (billMode === "postpaid" && billEndDate < billStartDate) return;
+    const hasBalance = billMode === "prepaid" && billRemainingBalance.trim() !== "";
+    const nextBill: UtilityBill = {
+      id: editingBillId ?? `bill-${Date.now()}`,
+      name: billName.trim(),
+      amount,
+      date: billDate,
+      mode: billMode,
+      days: billMode === "postpaid" ? inclusiveDays(billStartDate, billEndDate) : (hasBalance ? inclusiveDays(billDate, billBalanceDate) : 1),
+      startDate: billMode === "postpaid" ? billStartDate : undefined,
+      endDate: billMode === "postpaid" ? billEndDate : undefined,
+      openingBalance: billMode === "prepaid" ? Math.max(0, Number(billOpeningBalance) || 0) : undefined,
+      remainingBalance: hasBalance ? Math.max(0, Number(billRemainingBalance)) : undefined,
+      balanceDate: hasBalance ? billBalanceDate : undefined,
+    };
+    setData((current) => ({
+      ...current,
+      bills: editingBillId
+        ? current.bills.map((bill) => bill.id === editingBillId ? nextBill : bill)
+        : [nextBill, ...current.bills],
+    }));
+    setPanel(null);
+    setEditingBillId(null);
+    setView("ledger");
+    setLedgerTab("bills");
+  }
+
+  function itemById(id: string) {
+    return data.items.find((item) => item.id === id);
+  }
+
+  function navigate(nextView: View) {
+    setView(nextView);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  function moveCalendarMonth(offset: number) {
+    const next = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() + offset, 1);
+    setCalendarMonth(next);
+    const current = new Date();
+    const isCurrentMonth = next.getFullYear() === current.getFullYear() && next.getMonth() === current.getMonth();
+    setSelectedDate(isCurrentMonth ? today() : dateKey(next));
+  }
+
+  return (
+    <main className="app-shell">
+      <aside className="sidebar">
+        <button className="brand" type="button" onClick={() => navigate("today")} aria-label="æ‘Šæ‘Šé¦–é¡µ">
+          <span className="brand-mark">æ‘Š</span>
+          <span><b>æ‘Šæ‘Š</b><small>ç”¨è¿‡æ‰ç®—</small></span>
+        </button>
+
+        <nav className="side-nav" aria-label="ä¸»è¦åŠŸèƒ½">
+          <button className={view === "today" ? "active" : ""} type="button" onClick={() => navigate("today")}><span>âŒ‚</span><b>æ—¥å¸¸</b></button>
+          <button className={view === "items" ? "active" : ""} type="button" onClick={() => navigate("items")}><span>â–¡</span><b>ç½®ç‰©é—´</b><em>{activeItems.length}</em></button>
+          <button className={view === "ledger" ? "active" : ""} type="button" onClick={() => navigate("ledger")}><span>â‰¡</span><b>ç”Ÿæ´»ç°¿</b></button>
+        </nav>
+
+        <div className="side-note">
+          <span>ä»Šæ—¥å°è®¡</span>
+          <strong>{money(dailyBills)}</strong>
+          <small>æ°´ç”µç­‰å‘¨æœŸå¼€é”€ / å¤©</small>
+        </div>
+      </aside>
+
+      <section className="app-stage">
+        <header className="app-header">
+          <div>
+            <p>{view === "today" ? "ä»Šå¤©ä¹Ÿç®—å¾—æ˜ç™½" : view === "items" ? "è¿˜åœ¨æ…¢æ…¢ä½¿ç”¨" : "æ¯ä¸€ç¬”éƒ½æœ‰å»å¤„"}</p>
+            <h1>{view === "today" ? "æ—¥å¸¸" : view === "items" ? "ç½®ç‰©é—´" : "ç”Ÿæ´»ç°¿"}</h1>
+          </div>
+        </header>
+
+        <div className="view-frame" key={view}>
+          {view === "today" && (
+            <div className="today-view">
+              <section className="quick-record-card">
+                <button type="button" onClick={() => openPanel("record")}><span>âœ“</span>è®°å½•æœ¬æ¬¡ä½¿ç”¨</button>
+                <div><strong>{activeItems.length}</strong><span>æ ·æ­£åœ¨ä½¿ç”¨</span></div>
+              </section>
+
+              <section className="metric-grid" aria-label="è®°è´¦æ¦‚å†µ">
+                <article><span>ä»åœ¨æµè½¬</span><strong>{money(activeValue)}</strong><small>{activeItems.length} æ ·ä¸œè¥¿è¿˜åœ¨ç”¨</small></article>
+                <article><span>å·²ç»å½’æ¡£</span><strong>{money(settledValue)}</strong><small>{finishedItems.length} æ ·å·²å½’æ¡£</small></article>
+                <article><span>å±…å®¶æ—¥å¸¸</span><strong>{money(dailyBills)}</strong><small>å¹³å‡æ¯å¤©</small></article>
+              </section>
+
+              <section className="surface-card usage-card">
+                <div className="card-heading">
+                  <div><span>æ¯æ¬¡ä½¿ç”¨éƒ½ä¼šç•™åœ¨è¿™é‡Œ</span><h3>æœ€è¿‘ä½¿ç”¨</h3></div>
+                  <button type="button" onClick={() => { setLedgerTab("records"); navigate("ledger"); }}>æŸ¥çœ‹å…¨éƒ¨</button>
+                </div>
+                <div className="record-filters" aria-label="ä½¿ç”¨è®°å½•æ—¥æœŸèŒƒå›´">
+                  <div role="group" aria-label="å¿«æ·æ—¥æœŸèŒƒå›´">
+                    <button className={recentRange === "today" ? "active" : ""} type="button" onClick={() => setRecentRange("today")}>ä»Šæ—¥</button>
+                    <button className={recentRange === "week" ? "active" : ""} type="button" onClick={() => setRecentRange("week")}>æœ¬å‘¨</button>
+                    <button className={recentRange === "month" ? "active" : ""} type="button" onClick={() => setRecentRange("month")}>æœ¬æœˆ</button>
+                    <button className={recentRange === "previous" ? "active" : ""} type="button" onClick={() => setRecentRange("previous")}>ä¸Šæœˆ</button>
+                  </div>
+                  <select aria-label="é€‰æ‹©æœˆä»½" value={recentRange === "custom" ? recentMonth : ""} onChange={(event) => { if (event.target.value) { setRecentMonth(event.target.value); setRecentRange("custom"); } }}>
+                    <option value="">é€‰æ‹©æœˆä»½</option>
+                    {availableRecordMonths.map((month) => <option value={month} key={month}>{monthLabel(month)}</option>)}
+                  </select>
+                </div>
+                <div className="usage-list">
+                  {recentRecords.slice(0, 6).map((record) => {
+                    const recordItems = record.itemIds.map((id) => itemById(id)).filter((item): item is StockItem => Boolean(item));
+                    const usageText = recordItems.length === 1
+                      ? `å·²ä½¿ç”¨ ${recordItems[0].useCount} æ¬¡`
+                      : recordItems.length > 1
+                        ? `ä½¿ç”¨æ¬¡æ•°ï¼š${recordItems.map((item) => `${item.name} ${item.useCount} æ¬¡`).join(" Â· ")}`
+                        : "ç‰©å“å·²ç§»é™¤";
+                    return (
+                      <article key={record.id}>
+                        <time><b>{recordDay(record.date)}</b><span>{recordTime(record.date)}</span></time>
+                        <div><h4>{recordItems.map((item) => item.name).join("ã€") || "ç‰©å“å·²ç§»é™¤"}</h4><p>{usageText}</p></div>
+                        <div className="usage-row-actions"><button type="button" onClick={() => editRecord(record)}>ç¼–è¾‘</button></div>
+                      </article>
+                    );
+                  })}
+                  {recentRecords.length === 0 && <div className="usage-empty">è¿™ä¸ªæ—¶é—´æ®µè¿˜æ²¡æœ‰ä½¿ç”¨è®°å½•</div>}
+                </div>
+              </section>
+            </div>
+          )}
+
+          {view === "items" && (
+            <div className="items-view">
+              <div className="inventory-toolbar">
+                {bulkSelectedIds.length > 0 && <button className="bulk-submit" type="button" onClick={submitBulkUse}>âœ“ æäº¤ä½¿ç”¨ï¼ˆ{bulkSelectedIds.length}ï¼‰</button>}
+                <button type="button" onClick={() => openPanel("import")}><span>â–£</span> å¯¼å…¥è®¢å•æˆªå›¾</button>
+                <button type="button" onClick={() => openPanel("item")}><span>ï¼‹</span> æ·»åŠ ç‰©å“</button>
+              </div>
+              <div className="inventory-grid">
+                {activeItems.map((item) => (
+                  <article className={`inventory-card compact-inventory-card ${bulkSelectedIds.includes(item.id) ? "bulk-selected" : ""}`} key={item.id}>
+                    <button className="bulk-check" type="button" aria-label={`é€‰æ‹©${item.name}`} aria-pressed={bulkSelectedIds.includes(item.id)} disabled={!canRecordUse(item)} onClick={() => toggleBulkSelected(item.id)}>
+                      {bulkSelectedIds.includes(item.id) ? "âœ“" : ""}
+                    </button>
+                    <span className={`item-glyph large ${categoryClass(item.category)}`}>{item.name.slice(0, 1)}</span>
+                    <div className="inventory-main">
+                      <div className="inventory-name-line">
+                        <h3>{item.name}</h3>
+                        <span className="pending-tag">{item.totalUses ? (item.useCount >= item.totalUses ? "æ¬¡æ•°å·²æ»¡" : `å‰©ä½™ ${item.totalUses - item.useCount} æ¬¡`) : (item.useCount === 0 ? "ç­‰å¾…ä½¿ç”¨" : "ä½¿ç”¨ä¸­")}</span>
+                      </div>
+                      <span className="item-meta">{[item.source, item.category, item.spec].filter(Boolean).join(" Â· ")}</span>
+                      <div className="item-summary">
+                        <strong>{money(item.amount)}</strong>
+                        <span>{item.totalUses ? `å·²ç”¨ ${item.useCount} / ${item.totalUses} æ¬¡` : `å·²ä½¿ç”¨ ${item.useCount} æ¬¡`}</span>
+                        {item.totalUses ? <span>{money(item.amount / item.totalUses)} / æ¬¡</span> : item.useCount > 0 && <span>é¢„è®¡ {money(item.amount / item.useCount)} / æ¬¡</span>}
+                      </div>
+                    </div>
+                    <div className="inventory-controls">
+                      <button className="use-button" type="button" disabled={!canRecordUse(item)} onClick={() => quickUse(item.id)}>{canRecordUse(item) ? "è®°å½•ä½¿ç”¨" : "å·²è¾¾æ¬¡æ•°"}</button>
+                      <details className="more-menu">
+                        <summary aria-label={`ç®¡ç†ï¼š${item.name}`}>ç®¡ç†</summary>
+                        <div>
+                          <button type="button" onClick={() => changeTotalUses(item.id)}>{item.totalUses ? "ä¿®æ”¹æ€»æ¬¡æ•°" : "è®¾ç½®æ€»æ¬¡æ•°"}</button>
+                          <button type="button" onClick={() => finishItem(item.id)}>ç”¨å®Œç»“ç®—</button>
+                          <button className="delete-action" type="button" onClick={() => deleteItem(item.id)}>åˆ é™¤ç‰©å“</button>
+                        </div>
+                      </details>
+                    </div>
+                  </article>
+                ))}
+                {activeItems.length === 0 && <div className="empty-card"><span>â—‹</span><b>ç½®ç‰©é—´æš‚æ—¶æ˜¯ç©ºçš„</b><small>æ·»ä¸€ä»¶ä¸œè¥¿ï¼Œå°±å¯ä»¥å¼€å§‹è®°å½•æ¯æ¬¡ä½¿ç”¨ã€‚</small></div>}
+              </div>
+            </div>
+          )}
+
+          {view === "ledger" && (
+            <div className="ledger-view">
+              <section className="ledger-summary">
+                <div><span>å…¨éƒ¨å·²ç®—æ¸…</span><strong>{money(settledValue)}</strong></div>
+                <div><span>ç•™ä¸‹çš„ä½¿ç”¨è®°å½•</span><strong>{data.records.length}<small> å›</small></strong></div>
+                <div><span>å›ºå®šå¼€é”€ / å¤©</span><strong>{money(dailyBills)}</strong></div>
+              </section>
+
+              <div className="segmented" role="tablist" aria-label="ç”Ÿæ´»ç°¿åˆ†ç±»">
+                <button className={ledgerTab === "records" ? "active" : ""} role="tab" type="button" onClick={() => setLedgerTab("records")}>æœˆå†</button>
+                <button className={ledgerTab === "settled" ? "active" : ""} role="tab" type="button" onClick={() => setLedgerTab("settled")}>å·²å½’æ¡£</button>
+                <button className={ledgerTab === "bills" ? "active" : ""} role="tab" type="button" onClick={() => setLedgerTab("bills")}>å±…å®¶è´¦å•</button>
+              </div>
+
+              {ledgerTab === "records" && (
+                <section className="calendar-panel">
+                  <div className="calendar-head">
+                    <button type="button" onClick={() => moveCalendarMonth(-1)} aria-label="ä¸Šä¸ªæœˆ">â€¹</button>
+                    <div><span>ç”Ÿæ´»æœˆå†</span><h2>{calendarMonth.getFullYear()}å¹´ {calendarMonth.getMonth() + 1}æœˆ</h2></div>
+                    <button type="button" onClick={() => moveCalendarMonth(1)} aria-label="ä¸‹ä¸ªæœˆ">â€º</button>
+                  </div>
+
+                  <div className="calendar-weekdays" aria-hidden="true">
+                    {['ä¸€', 'äºŒ', 'ä¸‰', 'å››', 'äº”', 'å…­', 'æ—¥'].map((day) => <span key={day}>{day}</span>)}
+                  </div>
+                  <div className="calendar-grid">
+                    {calendarCells.map((key, index) => key ? (
+                      <button className={`${selectedDate === key ? "selected" : ""} ${key === today() ? "today" : ""}`} type="button" key={key} onClick={() => setSelectedDate(key)}>
+                        <b>{Number(key.slice(-2))}</b>
+                        {(calendarTotals[key]?.allocated ?? 0) > 0 && <span className="calendar-allocated">åˆ† {shortMoney(calendarTotals[key].allocated)}</span>}
+                        {(calendarTotals[key]?.paid ?? 0) > 0 && <span className="calendar-paid">ä»˜ {shortMoney(calendarTotals[key].paid)}</span>}
+                        {(calendarTotals[key]?.pending ?? 0) > 0 && <small>{calendarTotals[key].pending} ç¬”å¾…ç»“ç®—</small>}
+                      </button>
+                    ) : <i key={`blank-${index}`} />)}
+                  </div>
+
+                  <div className="calendar-legend"><span><i />å½“å¤©åˆ†æ‘Š</span><span><i />å®é™…æ”¯ä»˜</span></div>
+
+                  <div className="day-detail">
+                    <div className="day-detail-head">
+                      <div><span>{selectedDate.replaceAll('-', '.')}</span><h3>å½“æ—¥æ˜ç»†</h3></div>
+                      <div className="day-totals"><span>åˆ†æ‘Š<strong>{money(selectedTotals.allocated)}</strong></span><span>æ”¯ä»˜<strong>{money(selectedTotals.paid)}</strong></span></div>
+                    </div>
+
+                    <div className="day-detail-grid">
+                      <div>
+                        <h4>å½“å¤©åˆ†æ‘Š</h4>
+                        {selectedRecords.map((record) => {
+                          const settledParts = record.itemIds.map((id) => itemById(id)).filter((item): item is StockItem => Boolean(item));
+                          const allocated = settledParts.reduce((sum, item) => sum + itemShare(item), 0);
+                          const pending = settledParts.some((item) => itemShare(item) === 0);
+                          return <article key={record.id}><div><b>{record.title}</b><small>{recordTime(record.date)} Â· {settledParts.map((item) => item.name).join('ã€')}</small></div><strong>{pending ? (allocated > 0 ? `${money(allocated)} + å¾…ç»“ç®—` : "å¾…ç»“ç®—") : money(allocated)}</strong></article>;
+                        })}
+                        {data.bills.filter((bill) => billCoversDate(bill, selectedDate)).map((bill) => (
+                          <article key={`share-${bill.id}`}><div><b>{bill.name}</b><small>{billModeOf(bill) === "postpaid" ? "è´¦æœŸè¡¥ç®—" : "ä½™é¢æ¶ˆè€—"} Â· ç¬¬ {Math.round((dateFromKey(selectedDate).getTime() - dateFromKey(billStart(bill)).getTime()) / 86400000) + 1} å¤©</small></div><strong>{money(billDailyShare(bill) ?? 0)}</strong></article>
+                        ))}
+                        {data.bills.filter((bill) => billModeOf(bill) === "prepaid" && billDailyShare(bill) === null && dateKey(bill.date) === selectedDate).map((bill) => <article key={`pending-${bill.id}`}><div><b>{bill.name}</b><small>ç­‰å¾…æ›´æ–°ç”µè´¹ä½™é¢</small></div><strong>å¾…ç»“ç®—</strong></article>)}
+                        {selectedRecords.length === 0 && data.bills.filter((bill) => billCoversDate(bill, selectedDate) || (billModeOf(bill) === "prepaid" && billDailyShare(bill) === null && dateKey(bill.date) === selectedDate)).length === 0 && <p>å½“å¤©æ²¡æœ‰åˆ†æ‘Šè®°å½•</p>}
+                      </div>
+
+                      <div>
+                        <h4>å®é™…æ”¯ä»˜</h4>
+                        {selectedPurchases.map((item) => <article key={item.id}><div><b>{item.name}</b><small>{item.category}</small></div><strong>{money(item.amount)}</strong></article>)}
+                        {selectedBills.map((bill) => <article key={bill.id}><div><b>{bill.name}</b><small>{billModeOf(bill) === "postpaid" ? "è´¦å•æ”¯ä»˜" : "ç”µè´¹å……å€¼"}</small></div><strong>{money(bill.amount)}</strong></article>)}
+                        {selectedPurchases.length === 0 && selectedBills.length === 0 && <p>å½“å¤©æ²¡æœ‰å®é™…æ”¯ä»˜</p>}
+                      </div>
                     </div>
                   </div>
                 </section>
