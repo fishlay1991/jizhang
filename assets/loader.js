@@ -1,5 +1,5 @@
 const parts = Array.from({ length: 7 }, (_, index) =>
-  `/jizhang/parts/app-${String(index + 1).padStart(2, "0")}.js.part?v=3`,
+  `/jizhang/parts/app-${String(index + 1).padStart(2, "0")}.js.part?v=4`,
 );
 
 const source = (await Promise.all(parts.map((url) => fetch(url).then((response) => {
