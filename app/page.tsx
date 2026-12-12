@@ -4,9 +4,11 @@ import { FormEvent, useEffect, useMemo, useState } from "react";
 
 type ItemCategory = "é£Ÿæ" | "æ—¥ç”¨" | "å…¶ä»–";
 type ItemStatus = "active" | "finished";
+type UsePlan = "unknown" | "known";
+type BillMode = "postpaid" | "prepaid";
 type View = "today" | "items" | "ledger";
 type LedgerTab = "records" | "settled" | "bills";
-type Panel = "item" | "record" | "bill" | null;
+type Panel = "item" | "record" | "bill" | "import" | null;
 type RecentRange = "today" | "week" | "month" | "previous" | "custom";
 
 type StockItem = {
@@ -17,14 +19,28 @@ type StockItem = {
   spec?: string;
   source?: string;
   useCount: number;
+  totalUses?: number;
   status: ItemStatus;
   createdAt: string;
   finishedAt?: string;
 };
 
 type UseRecord = { id: string; title: string; itemIds: string[]; date: string };
-type UtilityBill = { id: string; name: string; amount: number; days: number; date: string };
+type UtilityBill = {
+  id: string;
+  name: string;
+  amount: number;
+  days: number;
+  date: string;
+  mode?: BillMode;
+  startDate?: string;
+  endDate?: string;
+  openingBalance?: number;
+  remainingBalance?: number;
+  balanceDate?: string;
+};
 type SavedData = { items: StockItem[]; records: UseRecord[]; bills: UtilityBill[] };
+type ImportCandidate = { id: string; name: string; amount: string; spec: string; quantity: string; totalUses: string; category: ItemCategory };
 
 const STORAGE_KEY = "tantan-inventory-v2";
 const ORDER_SEED_KEY = "tantan-order-seed-20261211";
@@ -129,6 +145,43 @@ function shiftDate(value: string, days: number) {
   return dateKey(date);
 }
 
+function inclusiveDays(start: string, end: string) {
+  const startTime = dateFromKey(dateKey(start)).getTime();
+  const endTime = dateFromKey(dateKey(end)).getTime();
+  return Math.max(1, Math.round((endTime - startTime) / 86400000) + 1);
+}
+
+function billModeOf(bill: UtilityBill): BillMode {
+  return bill.mode ?? "postpaid";
+}
+
+function billStart(bill: UtilityBill) {
+  return billModeOf(bill) === "postpaid" ? dateKey(bill.startDate ?? bill.date) : dateKey(bill.date);
+}
+
+function billEnd(bill: UtilityBill) {
+  if (billModeOf(bill) === "postpaid") return dateKey(bill.endDate ?? shiftDate(bill.date, Math.max(1, bill.days) - 1));
+  return bill.balanceDate ? dateKey(bill.balanceDate) : "";
+}
+
+function billAllocatedTotal(bill: UtilityBill) {
+  if (billModeOf(bill) === "postpaid") return bill.amount;
+  if (typeof bill.remainingBalance !== "number" || !bill.balanceDate) return null;
+  return Math.max(0, (bill.openingBalance ?? 0) + bill.amount - bill.remainingBalance);
+}
+
+function billDailyShare(bill: UtilityBill) {
+  const allocated = billAllocatedTotal(bill);
+  const end = billEnd(bill);
+  if (allocated === null || !end) return null;
+  return allocated / inclusiveDays(billStart(bill), end);
+}
+
+function billCoversDate(bill: UtilityBill, value: string) {
+  const end = billEnd(bill);
+  return Boolean(end) && value >= billStart(bill) && value <= end;
+}
+
 function monthKey(value: string | Date) {
   return dateKey(value).slice(0, 7);
 }
@@ -159,6 +212,70 @@ function categoryClass(category: ItemCategory) {
   return category === "é£Ÿæ" ? "food" : category === "æ—¥ç”¨" ? "daily" : "other";
 }
 
+function itemShare(item: StockItem) {
+  if (item.totalUses && item.totalUses > 0) return item.amount / item.totalUses;
+  if (item.status === "finished" && item.useCount > 0) return item.amount / item.useCount;
+  return 0;
+}
+
+function canRecordUse(item: StockItem) {
+  return !item.totalUses || item.useCount < item.totalUses;
+}
+
+function parseOrderScreenshot(text: string) {
+  const lines = text
+    .split(/\r?\n/)
+    .map((line) => line.replace(/[|ï½œ]/g, " ").replace(/\s+/g, " ").trim())
+    .filter(Boolean);
+  const candidates: ImportCandidate[] = [];
+  let titleLines: string[] = [];
+
+  lines.forEach((line) => {
+    const specMatch = line.match(/è§„æ ¼\s*[:ï¼š]?\s*(.+)/);
+    if (specMatch && candidates.length > 0) {
+      candidates[candidates.length - 1].spec = specMatch[1].trim();
+      return;
+    }
+    const quantityMatch = line.match(/æ•°é‡\s*[:ï¼š]?\s*(\d+)/);
+    if (quantityMatch && candidates.length > 0) {
+      candidates[candidates.length - 1].quantity = quantityMatch[1];
+      return;
+    }
+
+    const paidMatch = line.match(/å®\s*ä»˜[^\d]{0,10}(\d+(?:\.\d{1,2})?)/i);
+    if (paidMatch) {
+      const beforePaid = line.split(/å®\s*ä»˜/i)[0].trim();
+      if (beforePaid) titleLines.push(beforePaid);
+      const productLines = titleLines.filter((value) => !/^(å•†å“å·²é€è¾¾|å¾…å–ä»¶|è§„æ ¼|å•ä»·|æ•°é‡|ç”Ÿäº§æ—¥æœŸ|ç”³è¯·é€€æ¬¾|åŠ è´­ç‰©è½¦|æ›´å¤š|å¼€å‘ç¥¨|å†æ¥ä¸€å•|è¯„ä»·)/.test(value));
+      const rawName = productLines.slice(-3).join(" ")
+        .replace(/ç§’æ€ä»·|è¶…å€¼|ä¿ƒé”€ä»·/g, "")
+        .replace(/[ã€ã€‘\[\]]/g, "")
+        .replace(/\s+/g, " ")
+        .trim();
+      if (rawName) {
+        const inlineSpec = rawName.match(/\d+(?:\.\d+)?\s*(?:kg|g|å…‹|æ–¤|ml|mL|L|æ¯«å‡)(?:\s*[ï¼ˆ(][^ï¼‰)]+[ï¼‰)])?/i)?.[0] ?? "";
+        candidates.push({
+          id: `import-${Date.now()}-${candidates.length}`,
+          name: rawName,
+          amount: paidMatch[1],
+          spec: inlineSpec,
+          quantity: "1",
+          totalUses: "",
+          category: "é£Ÿæ",
+        });
+      }
+      titleLines = [];
+      return;
+    }
+
+    if (!/^(è§„æ ¼|å•ä»·|æ•°é‡|ç”Ÿäº§æ—¥æœŸ|ç”³è¯·é€€æ¬¾|åŠ è´­ç‰©è½¦|æ›´å¤š|å¼€å‘ç¥¨|å†æ¥ä¸€å•|è¯„ä»·)/.test(line)) {
+      titleLines.push(line);
+    }
+  });
+
+  return candidates;
+}
+
 export default function Home() {
   const [data, setData] = useState<SavedData>(initialData);
   const [ready, setReady] = useState(false);
@@ -170,22 +287,37 @@ export default function Home() {
   const [itemAmount, setItemAmount] = useState("");
   const [itemCategory, setItemCategory] = useState<ItemCategory>("é£Ÿæ");
   const [itemDate, setItemDate] = useState(today());
+  const [itemUsePlan, setItemUsePlan] = useState<UsePlan>("unknown");
+  const [itemTotalUses, setItemTotalUses] = useState("");
   const [recordTitle, setRecordTitle] = useState("ä»Šå¤©è¿™é¡¿");
   const [recordDateTime, setRecordDateTime] = useState(() => localDateTimeInputValue());
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [bulkSelectedIds, setBulkSelectedIds] = useState<string[]>([]);
   const [finishIds, setFinishIds] = useState<string[]>([]);
   const [editingRecordId, setEditingRecordId] = useState<string | null>(null);
   const [recentRange, setRecentRange] = useState<RecentRange>("today");
   const [recentMonth, setRecentMonth] = useState(() => monthKey(new Date()));
   const [billName, setBillName] = useState("");
   const [billAmount, setBillAmount] = useState("");
-  const [billDays, setBillDays] = useState("30");
+  const [billMode, setBillMode] = useState<BillMode>("postpaid");
   const [billDate, setBillDate] = useState(today());
+  const [billStartDate, setBillStartDate] = useState(today());
+  const [billEndDate, setBillEndDate] = useState(today());
+  const [billOpeningBalance, setBillOpeningBalance] = useState("0");
+  const [billRemainingBalance, setBillRemainingBalance] = useState("");
+  const [billBalanceDate, setBillBalanceDate] = useState(today());
+  const [editingBillId, setEditingBillId] = useState<string | null>(null);
   const [calendarMonth, setCalendarMonth] = useState(() => {
     const date = new Date();
     return new Date(date.getFullYear(), date.getMonth(), 1);
   });
   const [selectedDate, setSelectedDate] = useState(today());
+  const [importDrafts, setImportDrafts] = useState<ImportCandidate[]>([]);
+  const [importStatus, setImportStatus] = useState<"idle" | "reading" | "review" | "error">("idle");
+  const [importProgress, setImportProgress] = useState(0);
+  const [importMessage, setImportMessage] = useState("");
+  const [importDate, setImportDate] = useState(today());
+  const [importPreview, setImportPreview] = useState("");
 
   useEffect(() => {
     const saved = window.localStorage.getItem(STORAGE_KEY);
@@ -226,8 +358,8 @@ export default function Home() {
   const finishedItems = useMemo(() => data.items.filter((item) => item.status === "finished"), [data.items]);
   const recordChoiceItems = useMemo(
     () => editingRecordId
-      ? data.items.filter((item) => item.status === "active" || selectedIds.includes(item.id))
-      : activeItems,
+      ? data.items.filter((item) => selectedIds.includes(item.id) || (item.status === "active" && canRecordUse(item)))
+      : activeItems.filter(canRecordUse),
     [activeItems, data.items, editingRecordId, selectedIds],
   );
   const availableRecordMonths = useMemo(() => {
@@ -262,497 +394,7 @@ export default function Home() {
   }, [data.records, recentMonth, recentRange]);
   const activeValue = activeItems.reduce((sum, item) => sum + item.amount, 0);
   const settledValue = finishedItems.reduce((sum, item) => sum + item.amount, 0);
-  const dailyBills = data.bills.reduce((sum, bill) => sum + bill.amount / bill.days, 0);
+  const dailyBills = data.bills.reduce((sum, bill) => sum + (billDailyShare(bill) ?? 0), 0);
 
   const calendarTotals = useMemo(() => {
-    const totals: Record<string, { allocated: number; paid: number; pending: number }> = {};
-    const ensure = (key: string) => totals[key] ?? (totals[key] = { allocated: 0, paid: 0, pending: 0 });
-
-    data.items.forEach((item) => { ensure(dateKey(item.createdAt)).paid += item.amount; });
-
-    data.records.forEach((record) => {
-      const day = ensure(dateKey(record.date));
-      record.itemIds.forEach((id) => {
-        const item = data.items.find((value) => value.id === id);
-        if (!item) return;
-        if (item.status === "finished") day.allocated += item.amount / Math.max(1, item.useCount);
-        else day.pending += 1;
-      });
-    });
-
-    data.bills.forEach((bill) => {
-      const start = dateKey(bill.date);
-      ensure(start).paid += bill.amount;
-      for (let index = 0; index < bill.days; index += 1) {
-        ensure(shiftDate(start, index)).allocated += bill.amount / bill.days;
-      }
-    });
-
-    return totals;
-  }, [data]);
-
-  const calendarCells = useMemo(() => {
-    const first = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth(), 1);
-    const leading = (first.getDay() + 6) % 7;
-    const days = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() + 1, 0).getDate();
-    return [...Array.from({ length: leading }, () => null), ...Array.from({ length: days }, (_, index) => dateKey(new Date(calendarMonth.getFullYear(), calendarMonth.getMonth(), index + 1)))];
-  }, [calendarMonth]);
-
-  const selectedTotals = calendarTotals[selectedDate] ?? { allocated: 0, paid: 0, pending: 0 };
-  const selectedRecords = data.records.filter((record) => dateKey(record.date) === selectedDate);
-  const selectedPurchases = data.items.filter((item) => dateKey(item.createdAt) === selectedDate);
-  const selectedBills = data.bills.filter((bill) => dateKey(bill.date) === selectedDate);
-
-  function openPanel(nextPanel: Exclude<Panel, null>) {
-    if (nextPanel === "record") {
-      setEditingRecordId(null);
-      setSelectedIds([]);
-      setFinishIds([]);
-      setRecordTitle("ä»Šå¤©è¿™é¡¿");
-      setRecordDateTime(localDateTimeInputValue());
-    }
-    setPanel(nextPanel);
-  }
-
-  function editRecord(record: UseRecord) {
-    const recordDate = new Date(record.date);
-    setEditingRecordId(record.id);
-    setSelectedIds(record.itemIds.filter((id) => data.items.some((item) => item.id === id)));
-    setFinishIds([]);
-    setRecordTitle(record.title);
-    setRecordDateTime(Number.isNaN(recordDate.getTime()) ? localDateTimeInputValue() : localDateTimeInputValue(recordDate));
-    setPanel("record");
-  }
-
-  function addItem(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const amount = Number(itemAmount);
-    if (!itemName.trim() || amount <= 0) return;
-    const next: StockItem = {
-      id: `item-${Date.now()}`,
-      name: itemName.trim(),
-      amount,
-      category: itemCategory,
-      useCount: 0,
-      status: "active",
-      createdAt: itemDate,
-    };
-    setData((current) => ({ ...current, items: [next, ...current.items] }));
-    setItemName("");
-    setItemAmount("");
-    setItemCategory("é£Ÿæ");
-    setItemDate(today());
-    setPanel(null);
-    setView("items");
-  }
-
-  function toggleSelected(id: string) {
-    setSelectedIds((current) => current.includes(id) ? current.filter((value) => value !== id) : [...current, id]);
-    if (selectedIds.includes(id)) setFinishIds((current) => current.filter((value) => value !== id));
-  }
-
-  function toggleFinished(id: string) {
-    setFinishIds((current) => current.includes(id) ? current.filter((value) => value !== id) : [...current, id]);
-  }
-
-  function saveRecord(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (selectedIds.length === 0) return;
-    const chosenDate = new Date(recordDateTime);
-    const recordDate = Number.isNaN(chosenDate.getTime()) ? nowTimestamp() : chosenDate.toISOString();
-    setData((current) => {
-      if (editingRecordId) {
-        const existing = current.records.find((record) => record.id === editingRecordId);
-        if (!existing) return current;
-        const previousIds = new Set(existing.itemIds);
-        const nextIds = new Set(selectedIds);
-        return {
-          ...current,
-          items: current.items.map((item) => {
-            const wasUsed = previousIds.has(item.id);
-            const isUsed = nextIds.has(item.id);
-            if (wasUsed === isUsed) return item;
-            return { ...item, useCount: Math.max(0, item.useCount + (isUsed ? 1 : -1)) };
-          }),
-          records: current.records.map((record) => record.id === editingRecordId
-            ? { ...record, title: recordTitle.trim() || "ä¸€æ¬¡ä½¿ç”¨", itemIds: selectedIds, date: recordDate }
-            : record),
-        };
-      }
-
-      return {
-        ...current,
-        items: current.items.map((item) => selectedIds.includes(item.id)
-          ? {
-              ...item,
-              useCount: item.useCount + 1,
-              status: finishIds.includes(item.id) ? "finished" : item.status,
-              finishedAt: finishIds.includes(item.id) ? recordDate : item.finishedAt,
-            }
-          : item),
-        records: [{ id: `record-${Date.now()}`, title: recordTitle.trim() || "ä¸€æ¬¡ä½¿ç”¨", itemIds: selectedIds, date: recordDate }, ...current.records],
-      };
-    });
-    setPanel(null);
-    setEditingRecordId(null);
-    if (!editingRecordId) setView("today");
-  }
-
-  function quickUse(id: string) {
-    setData((current) => ({
-      ...current,
-      items: current.items.map((item) => item.id === id ? { ...item, useCount: item.useCount + 1 } : item),
-      records: [{ id: `record-${Date.now()}`, title: "å¿«é€Ÿè®°å½•", itemIds: [id], date: nowTimestamp() }, ...current.records],
-    }));
-  }
-
-  function finishItem(id: string) {
-    setData((current) => ({
-      ...current,
-      items: current.items.map((item) => item.id === id
-        ? { ...item, status: "finished", useCount: Math.max(1, item.useCount), finishedAt: today() }
-        : item),
-    }));
-  }
-
-  function deleteItem(id: string) {
-    const item = data.items.find((value) => value.id === id);
-    if (!item || !window.confirm(`ç¡®å®šåˆ é™¤â€œ${item.name}â€å—ï¼Ÿç›¸å…³ä½¿ç”¨è®°å½•ä¹Ÿä¼šä¸€èµ·è°ƒæ•´ã€‚`)) return;
-    setData((current) => ({
-      ...current,
-      items: current.items.filter((value) => value.id !== id),
-      records: current.records
-        .map((record) => ({ ...record, itemIds: record.itemIds.filter((itemId) => itemId !== id) }))
-        .filter((record) => record.itemIds.length > 0),
-    }));
-  }
-
-  function deleteBill(id: string) {
-    const bill = data.bills.find((value) => value.id === id);
-    if (!bill || !window.confirm(`ç¡®å®šåˆ é™¤â€œ${bill.name}â€å—ï¼Ÿ`)) return;
-    setData((current) => ({ ...current, bills: current.bills.filter((value) => value.id !== id) }));
-  }
-
-  function addBill(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const amount = Number(billAmount);
-    const days = Math.max(1, Math.round(Number(billDays)));
-    if (!billName.trim() || amount <= 0 || !days) return;
-    setData((current) => ({
-      ...current,
-      bills: [{ id: `bill-${Date.now()}`, name: billName.trim(), amount, days, date: billDate }, ...current.bills],
-    }));
-    setBillName("");
-    setBillAmount("");
-    setBillDays("30");
-    setBillDate(today());
-    setPanel(null);
-    setView("ledger");
-    setLedgerTab("bills");
-  }
-
-  function itemById(id: string) {
-    return data.items.find((item) => item.id === id);
-  }
-
-  function navigate(nextView: View) {
-    setView(nextView);
-    window.scrollTo({ top: 0, behavior: "smooth" });
-  }
-
-  function moveCalendarMonth(offset: number) {
-    const next = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() + offset, 1);
-    setCalendarMonth(next);
-    const current = new Date();
-    const isCurrentMonth = next.getFullYear() === current.getFullYear() && next.getMonth() === current.getMonth();
-    setSelectedDate(isCurrentMonth ? today() : dateKey(next));
-  }
-
-  return (
-    <main className="app-shell">
-      <aside className="sidebar">
-        <button className="brand" type="button" onClick={() => navigate("today")} aria-label="æ‘Šæ‘Šé¦–é¡µ">
-          <span className="brand-mark">æ‘Š</span>
-          <span><b>æ‘Šæ‘Š</b><small>ç”¨è¿‡æ‰ç®—</small></span>
-        </button>
-
-        <nav className="side-nav" aria-label="ä¸»è¦åŠŸèƒ½">
-          <button className={view === "today" ? "active" : ""} type="button" onClick={() => navigate("today")}><span>âŒ‚</span><b>æ—¥å¸¸</b></button>
-          <button className={view === "items" ? "active" : ""} type="button" onClick={() => navigate("items")}><span>â–¡</span><b>ç½®ç‰©é—´</b><em>{activeItems.length}</em></button>
-          <button className={view === "ledger" ? "active" : ""} type="button" onClick={() => navigate("ledger")}><span>â‰¡</span><b>ç”Ÿæ´»ç°¿</b></button>
-        </nav>
-
-        <div className="side-note">
-          <span>ä»Šæ—¥å°è®¡</span>
-          <strong>{money(dailyBills)}</strong>
-          <small>æ°´ç”µç­‰å‘¨æœŸå¼€é”€ / å¤©</small>
-        </div>
-      </aside>
-
-      <section className="app-stage">
-        <header className="app-header">
-          <div>
-            <p>{view === "today" ? "ä»Šå¤©ä¹Ÿç®—å¾—æ˜ç™½" : view === "items" ? "è¿˜åœ¨æ…¢æ…¢ä½¿ç”¨" : "æ¯ä¸€ç¬”éƒ½æœ‰å»å¤„"}</p>
-            <h1>{view === "today" ? "æ—¥å¸¸" : view === "items" ? "ç½®ç‰©é—´" : "ç”Ÿæ´»ç°¿"}</h1>
-          </div>
-          <div className="header-tools">
-            {view === "items" && <button className="quiet-action" type="button" onClick={() => openPanel("item")}>ï¼‹ æ·»åŠ ç‰©å“</button>}
-            <button className="avatar" type="button" aria-label="æœ¬æœºæ•°æ®">æœ¬æœº</button>
-          </div>
-        </header>
-
-        <div className="view-frame" key={view}>
-          {view === "today" && (
-            <div className="today-view">
-              <section className="quick-record-card">
-                <button type="button" onClick={() => openPanel("record")}><span>âœ“</span>è®°å½•æœ¬æ¬¡ä½¿ç”¨</button>
-                <div><strong>{activeItems.length}</strong><span>æ ·æ­£åœ¨ä½¿ç”¨</span></div>
-              </section>
-
-              <section className="metric-grid" aria-label="è®°è´¦æ¦‚å†µ">
-                <article><span>ä»åœ¨æµè½¬</span><strong>{money(activeValue)}</strong><small>{activeItems.length} æ ·ä¸œè¥¿è¿˜åœ¨ç”¨</small></article>
-                <article><span>å·²ç»å½’æ¡£</span><strong>{money(settledValue)}</strong><small>{finishedItems.length} æ ·å·²å½’æ¡£</small></article>
-                <article><span>å±…å®¶æ—¥å¸¸</span><strong>{money(dailyBills)}</strong><small>å¹³å‡æ¯å¤©</small></article>
-              </section>
-
-              <section className="surface-card usage-card">
-                <div className="card-heading">
-                  <div><span>æ¯æ¬¡ä½¿ç”¨éƒ½ä¼šç•™åœ¨è¿™é‡Œ</span><h3>æœ€è¿‘ä½¿ç”¨</h3></div>
-                  <button type="button" onClick={() => { setLedgerTab("records"); navigate("ledger"); }}>æŸ¥çœ‹å…¨éƒ¨</button>
-                </div>
-                <div className="record-filters" aria-label="ä½¿ç”¨è®°å½•æ—¥æœŸèŒƒå›´">
-                  <div role="group" aria-label="å¿«æ·æ—¥æœŸèŒƒå›´">
-                    <button className={recentRange === "today" ? "active" : ""} type="button" onClick={() => setRecentRange("today")}>ä»Šæ—¥</button>
-                    <button className={recentRange === "week" ? "active" : ""} type="button" onClick={() => setRecentRange("week")}>æœ¬å‘¨</button>
-                    <button className={recentRange === "month" ? "active" : ""} type="button" onClick={() => setRecentRange("month")}>æœ¬æœˆ</button>
-                    <button className={recentRange === "previous" ? "active" : ""} type="button" onClick={() => setRecentRange("previous")}>ä¸Šæœˆ</button>
-                  </div>
-                  <select aria-label="é€‰æ‹©æœˆä»½" value={recentRange === "custom" ? recentMonth : ""} onChange={(event) => { if (event.target.value) { setRecentMonth(event.target.value); setRecentRange("custom"); } }}>
-                    <option value="">é€‰æ‹©æœˆä»½</option>
-                    {availableRecordMonths.map((month) => <option value={month} key={month}>{monthLabel(month)}</option>)}
-                  </select>
-                </div>
-                <div className="usage-list">
-                  {recentRecords.slice(0, 6).map((record) => (
-                    <article key={record.id}>
-                      <time><b>{recordDay(record.date)}</b><span>{recordTime(record.date)}</span></time>
-                      <div><h4>{record.title}</h4><p>{record.itemIds.map((id) => itemById(id)?.name).filter(Boolean).join("ã€") || "ç‰©å“å·²ç§»é™¤"}</p></div>
-                      <div className="usage-row-actions"><span>{record.itemIds.length} æ ·</span><button type="button" onClick={() => editRecord(record)}>ç¼–è¾‘</button></div>
-                    </article>
-                  ))}
-                  {recentRecords.length === 0 && <div className="usage-empty">è¿™ä¸ªæ—¶é—´æ®µè¿˜æ²¡æœ‰ä½¿ç”¨è®°å½•</div>}
-                </div>
-              </section>
-            </div>
-          )}
-
-          {view === "items" && (
-            <div className="items-view">
-              <div className="inventory-toolbar">
-                <button type="button" onClick={() => openPanel("record")}><span>âœ“</span> å¤šé€‰è®°å½•</button>
-              </div>
-              <div className="inventory-grid">
-                {activeItems.map((item) => (
-                  <article className="inventory-card compact-inventory-card" key={item.id}>
-                    <span className={`item-glyph large ${categoryClass(item.category)}`}>{item.name.slice(0, 1)}</span>
-                    <div className="inventory-main">
-                      <div className="inventory-name-line">
-                        <h3>{item.name}</h3>
-                        <span className="pending-tag">{item.useCount === 0 ? "ç­‰å¾…ä½¿ç”¨" : "ä½¿ç”¨ä¸­"}</span>
-                      </div>
-                      <span className="item-meta">{[item.source, item.category, item.spec].filter(Boolean).join(" Â· ")}</span>
-                      <div className="item-summary">
-                        <strong>{money(item.amount)}</strong>
-                        <span>å·²ä½¿ç”¨ {item.useCount} æ¬¡</span>
-                        {item.useCount > 0 && <span>é¢„è®¡ {money(item.amount / item.useCount)} / æ¬¡</span>}
-                      </div>
-                    </div>
-                    <div className="inventory-controls">
-                      <button className="use-button" type="button" onClick={() => quickUse(item.id)}>è®°å½•ä½¿ç”¨</button>
-                      <details className="more-menu">
-                        <summary aria-label={`ç®¡ç†ï¼š${item.name}`}>ç®¡ç†</summary>
-                        <div>
-                          <button type="button" onClick={() => finishItem(item.id)}>ç”¨å®Œç»“ç®—</button>
-                          <button className="delete-action" type="button" onClick={() => deleteItem(item.id)}>åˆ é™¤ç‰©å“</button>
-                        </div>
-                      </details>
-                    </div>
-                  </article>
-                ))}
-                {activeItems.length === 0 && <div className="empty-card"><span>â—‹</span><b>ç½®ç‰©é—´æš‚æ—¶æ˜¯ç©ºçš„</b><small>æ·»ä¸€ä»¶ä¸œè¥¿ï¼Œå°±å¯ä»¥å¼€å§‹è®°å½•æ¯æ¬¡ä½¿ç”¨ã€‚</small></div>}
-              </div>
-            </div>
-          )}
-
-          {view === "ledger" && (
-            <div className="ledger-view">
-              <section className="ledger-summary">
-                <div><span>å…¨éƒ¨å·²ç®—æ¸…</span><strong>{money(settledValue)}</strong></div>
-                <div><span>ç•™ä¸‹çš„ä½¿ç”¨è®°å½•</span><strong>{data.records.length}<small> å›</small></strong></div>
-                <div><span>å›ºå®šå¼€é”€ / å¤©</span><strong>{money(dailyBills)}</strong></div>
-              </section>
-
-              <div className="segmented" role="tablist" aria-label="ç”Ÿæ´»ç°¿åˆ†ç±»">
-                <button className={ledgerTab === "records" ? "active" : ""} role="tab" type="button" onClick={() => setLedgerTab("records")}>æœˆå†</button>
-                <button className={ledgerTab === "settled" ? "active" : ""} role="tab" type="button" onClick={() => setLedgerTab("settled")}>å·²å½’æ¡£</button>
-                <button className={ledgerTab === "bills" ? "active" : ""} role="tab" type="button" onClick={() => setLedgerTab("bills")}>å±…å®¶è´¦å•</button>
-              </div>
-
-              {ledgerTab === "records" && (
-                <section className="calendar-panel">
-                  <div className="calendar-head">
-                    <button type="button" onClick={() => moveCalendarMonth(-1)} aria-label="ä¸Šä¸ªæœˆ">â€¹</button>
-                    <div><span>ç”Ÿæ´»æœˆå†</span><h2>{calendarMonth.getFullYear()}å¹´ {calendarMonth.getMonth() + 1}æœˆ</h2></div>
-                    <button type="button" onClick={() => moveCalendarMonth(1)} aria-label="ä¸‹ä¸ªæœˆ">â€º</button>
-                  </div>
-
-                  <div className="calendar-weekdays" aria-hidden="true">
-                    {['ä¸€', 'äºŒ', 'ä¸‰', 'å››', 'äº”', 'å…­', 'æ—¥'].map((day) => <span key={day}>{day}</span>)}
-                  </div>
-                  <div className="calendar-grid">
-                    {calendarCells.map((key, index) => key ? (
-                      <button className={`${selectedDate === key ? "selected" : ""} ${key === today() ? "today" : ""}`} type="button" key={key} onClick={() => setSelectedDate(key)}>
-                        <b>{Number(key.slice(-2))}</b>
-                        {(calendarTotals[key]?.allocated ?? 0) > 0 && <span className="calendar-allocated">åˆ† {shortMoney(calendarTotals[key].allocated)}</span>}
-                        {(calendarTotals[key]?.paid ?? 0) > 0 && <span className="calendar-paid">ä»˜ {shortMoney(calendarTotals[key].paid)}</span>}
-                        {(calendarTotals[key]?.pending ?? 0) > 0 && <small>{calendarTotals[key].pending} ç¬”å¾…ç»“ç®—</small>}
-                      </button>
-                    ) : <i key={`blank-${index}`} />)}
-                  </div>
-
-                  <div className="calendar-legend"><span><i />å½“å¤©åˆ†æ‘Š</span><span><i />å®é™…æ”¯ä»˜</span></div>
-
-                  <div className="day-detail">
-                    <div className="day-detail-head">
-                      <div><span>{selectedDate.replaceAll('-', '.')}</span><h3>å½“æ—¥æ˜ç»†</h3></div>
-                      <div className="day-totals"><span>åˆ†æ‘Š<strong>{money(selectedTotals.allocated)}</strong></span><span>æ”¯ä»˜<strong>{money(selectedTotals.paid)}</strong></span></div>
-                    </div>
-
-                    <div className="day-detail-grid">
-                      <div>
-                        <h4>å½“å¤©åˆ†æ‘Š</h4>
-                        {selectedRecords.map((record) => {
-                          const settledParts = record.itemIds.map((id) => itemById(id)).filter((item): item is StockItem => Boolean(item));
-                          const allocated = settledParts.reduce((sum, item) => sum + (item.status === "finished" ? item.amount / Math.max(1, item.useCount) : 0), 0);
-                          const pending = settledParts.some((item) => item.status !== "finished");
-                          return <article key={record.id}><div><b>{record.title}</b><small>{recordTime(record.date)} Â· {settledParts.map((item) => item.name).join('ã€')}</small></div><strong>{pending && allocated === 0 ? "å¾…ç»“ç®—" : money(allocated)}</strong></article>;
-                        })}
-                        {data.bills.filter((bill) => selectedDate >= dateKey(bill.date) && selectedDate <= shiftDate(dateKey(bill.date), bill.days - 1)).map((bill) => (
-                          <article key={`share-${bill.id}`}><div><b>{bill.name}</b><small>å±…å®¶è´¦å• Â· ç¬¬ {Math.round((dateFromKey(selectedDate).getTime() - dateFromKey(dateKey(bill.date)).getTime()) / 86400000) + 1} å¤©</small></div><strong>{money(bill.amount / bill.days)}</strong></article>
-                        ))}
-                        {selectedRecords.length === 0 && data.bills.filter((bill) => selectedDate >= dateKey(bill.date) && selectedDate <= shiftDate(dateKey(bill.date), bill.days - 1)).length === 0 && <p>å½“å¤©æ²¡æœ‰åˆ†æ‘Šè®°å½•</p>}
-                      </div>
-
-                      <div>
-                        <h4>å®é™…æ”¯ä»˜</h4>
-                        {selectedPurchases.map((item) => <article key={item.id}><div><b>{item.name}</b><small>{item.category}</small></div><strong>{money(item.amount)}</strong></article>)}
-                        {selectedBills.map((bill) => <article key={bill.id}><div><b>{bill.name}</b><small>{bill.days} å¤©è´¦æœŸ</small></div><strong>{money(bill.amount)}</strong></article>)}
-                        {selectedPurchases.length === 0 && selectedBills.length === 0 && <p>å½“å¤©æ²¡æœ‰å®é™…æ”¯ä»˜</p>}
-                      </div>
-                    </div>
-                  </div>
-                </section>
-              )}
-
-              {ledgerTab === "settled" && (
-                <section className="ledger-list settled-list">
-                  {finishedItems.map((item) => (
-                    <article key={item.id}>
-                      <span className="settled-check">âœ“</span>
-                      <div><h3>{item.name}</h3><p>{money(item.amount)} Ã· {item.useCount} æ¬¡</p></div>
-                      <div className="settled-side"><strong>{money(item.amount / Math.max(1, item.useCount))}<small>/æ¬¡</small></strong><button type="button" onClick={() => deleteItem(item.id)}>åˆ é™¤</button></div>
-                    </article>
-                  ))}
-                  {finishedItems.length === 0 && <div className="empty-card"><span>âœ“</span><b>è¿˜æ²¡æœ‰å½’æ¡£çš„ç‰©å“</b><small>ç”¨å®Œç»“ç®—åï¼Œç»“æœä¼šæ”¶åœ¨è¿™é‡Œã€‚</small></div>}
-                </section>
-              )}
-
-              {ledgerTab === "bills" && (
-                <section className="bill-panel">
-                  <div className="bill-panel-head"><p>æ°´è´¹ã€ç”µè´¹ã€ç‡ƒæ°”ç­‰æŒ‰è´¦æœŸå¤©æ•°å¹³å‡ã€‚</p><button type="button" onClick={() => openPanel("bill")}>ï¼‹ æ·»ä¸€é¡¹</button></div>
-                  <div className="bill-grid">
-                    {data.bills.map((bill) => (
-                      <article key={bill.id}>
-                        <span className="bill-mark">è´¦</span>
-                        <div><small>{bill.days} å¤©è´¦æœŸ</small><h3>{bill.name}</h3><p>{money(bill.amount)} Ã· {bill.days} å¤©</p></div>
-                        <div className="bill-side"><strong>{money(bill.amount / bill.days)}<small>/å¤©</small></strong><button type="button" onClick={() => deleteBill(bill.id)}>åˆ é™¤</button></div>
-                      </article>
-                    ))}
-                  </div>
-                </section>
-              )}
-            </div>
-          )}
-        </div>
-      </section>
-
-      <nav className="bottom-nav" aria-label="æ‰‹æœºç«¯ä¸»è¦åŠŸèƒ½">
-        <button className={view === "today" ? "active" : ""} type="button" onClick={() => navigate("today")}><span>âŒ‚</span><b>æ—¥å¸¸</b></button>
-        <button className={view === "items" ? "active" : ""} type="button" onClick={() => navigate("items")}><span>â–¡</span><b>ç½®ç‰©é—´</b></button>
-        <button className="record-fab" type="button" onClick={() => openPanel("item")}><span>ï¼‹</span><b>æ·»åŠ ç‰©å“</b></button>
-        <button className={view === "ledger" ? "active" : ""} type="button" onClick={() => navigate("ledger")}><span>â‰¡</span><b>ç”Ÿæ´»ç°¿</b></button>
-      </nav>
-
-      {panel && (
-        <div className="modal-backdrop" role="presentation" onMouseDown={() => setPanel(null)}>
-          <section className="form-panel" role="dialog" aria-modal="true" aria-labelledby="panel-title" onMouseDown={(event) => event.stopPropagation()}>
-            <div className="form-header">
-              <div><p>{panel === "item" ? "æ”¶è¿›ç½®ç‰©é—´" : panel === "record" ? (editingRecordId ? "è°ƒæ•´å·²æœ‰è®°å½•" : "ä¸€æ¬¡é€‰å¥½") : "æŒ‰å¤©æ…¢æ…¢åˆ†"}</p><h2 id="panel-title">{panel === "item" ? "æ·»ä¸€ä»¶" : panel === "record" ? (editingRecordId ? "ç¼–è¾‘è®°å½•" : "å¤šé€‰è®°å½•") : "æ·»ä¸€é¡¹å±…å®¶è´¦å•"}</h2></div>
-              <button type="button" onClick={() => setPanel(null)} aria-label="å…³é—­">Ã—</button>
-            </div>
-
-            {panel === "item" && (
-              <form onSubmit={addItem}>
-                <label><span>ä¸œè¥¿å«ä»€ä¹ˆ</span><input autoFocus value={itemName} onChange={(event) => setItemName(event.target.value)} placeholder="ä¾‹å¦‚ï¼šå¨ƒå¨ƒèœ" required /></label>
-                <div className="field-row">
-                  <label><span>ä¹°äº†å¤šå°‘é’±</span><div className="input-with-unit"><i>Â¥</i><input type="number" inputMode="decimal" min="0.01" step="0.01" value={itemAmount} onChange={(event) => setItemAmount(event.target.value)} placeholder="0.00" required /></div></label>
-                  <label><span>æ”¾åœ¨å“ªä¸€ç±»</span><select value={itemCategory} onChange={(event) => setItemCategory(event.target.value as ItemCategory)}><option>é£Ÿæ</option><option>æ—¥ç”¨</option><option>å…¶ä»–</option></select></label>
-                </div>
-                <label><span>æ”¯ä»˜æ—¥æœŸ</span><input type="date" value={itemDate} onChange={(event) => setItemDate(event.target.value)} required /></label>
-                <button className="submit-button" type="submit">æ”¶è¿›ç½®ç‰©é—´</button>
-              </form>
-            )}
-
-            {panel === "record" && (
-              <form onSubmit={saveRecord}>
-                <label><span>è¿™æ¬¡æ˜¯ä»€ä¹ˆ</span><input value={recordTitle} onChange={(event) => setRecordTitle(event.target.value)} placeholder="ä¾‹å¦‚ï¼šä»Šå¤©æ™šé¥­" /></label>
-                <label><span>ä½¿ç”¨æ—¥æœŸå’Œæ—¶é—´</span><input type="datetime-local" value={recordDateTime} onChange={(event) => setRecordDateTime(event.target.value)} required /></label>
-                <fieldset>
-                  <legend>å‹¾é€‰è¿™æ¬¡ç”¨åˆ°çš„ä¸œè¥¿</legend>
-                  <div className="check-list">
-                    {recordChoiceItems.map((item) => {
-                      const checked = selectedIds.includes(item.id);
-                      return (
-                        <div className={`check-row ${checked ? "checked" : ""}`} key={item.id}>
-                          <button type="button" className="item-check" onClick={() => toggleSelected(item.id)} aria-pressed={checked}>
-                            <span>{checked ? "âœ“" : ""}</span><b>{item.name}</b><small>å·²ç»ç”¨è¿‡ {item.useCount} æ¬¡</small>
-                          </button>
-                          {checked && !editingRecordId && <label className="finish-check"><input type="checkbox" checked={finishIds.includes(item.id)} onChange={() => toggleFinished(item.id)} /> è¿™æ¬¡æ­£å¥½ç”¨å®Œ</label>}
-                        </div>
-                      );
-                    })}
-                    {recordChoiceItems.length === 0 && <p className="no-items">ç½®ç‰©é—´è¿˜æ²¡æœ‰ä¸œè¥¿ï¼Œè¯·å…ˆæ·»ä¸€ä»¶ã€‚</p>}
-                  </div>
-                </fieldset>
-                <button className="submit-button" type="submit" disabled={selectedIds.length === 0}>{editingRecordId ? "ä¿å­˜ä¿®æ”¹" : `æäº¤æœ¬æ¬¡ä½¿ç”¨${selectedIds.length > 0 ? `ï¼ˆ${selectedIds.length} é¡¹ï¼‰` : ""}`}</button>
-              </form>
-            )}
-
-            {panel === "bill" && (
-              <form onSubmit={addBill}>
-                <label><span>è´¦å•åç§°</span><input autoFocus value={billName} onChange={(event) => setBillName(event.target.value)} placeholder="ä¾‹å¦‚ï¼š12æœˆç”µè´¹" required /></label>
-                <div className="field-row">
-                  <label><span>ä¸€å…±å¤šå°‘é’±</span><div className="input-with-unit"><i>Â¥</i><input type="number" inputMode="decimal" min="0.01" step="0.01" value={billAmount} onChange={(event) => setBillAmount(event.target.value)} placeholder="0.00" required /></div></label>
-                  <label><span>è¿™ä¸€æœŸå¤šå°‘å¤©</span><div className="input-with-unit right-unit"><input type="number" inputMode="numeric" min="1" step="1" value={billDays} onChange={(event) => setBillDays(event.target.value)} required /><i>å¤©</i></div></label>
-                </div>
-                <label><span>è´¦æœŸå¼€å§‹æ—¥æœŸ</span><input type="date" value={billDate} onChange={(event) => setBillDate(event.target.value)} required /></label>
-                <div className="bill-preview"><span>å¹³å‡æ¯å¤©</span><strong>{Number(billAmount) > 0 && Number(billDays) > 0 ? money(Number(billAmount) / Number(billDays)) : "Â¥0.00"}</strong></div>
-                <button className="submit-button" type="submit">ä¿å­˜è¿™å¼ è´¦å•</button>
-              </form>
-            )}
-          </section>
-        </div>
-      )}
-    </main>
-  );
-}
+    const totals: Record<string, { allo×MöâÚ$z{-®éÜj×—Ğ ¢¶ÆVFvW%F"ÓÓÒ&&–ÆÇ2"bb€¢Ç6V7F–öâ6Æ74æÖSÒ&&–ÆÂ×æVÂ#à¢ÆF—b6Æ74æÖSÒ&&–ÆÂ×æVÂÖ†VB#ãÇîkN‹KhÈ‹JniÉşŠ^zé~ûÈÎš(NK¹yK^‹KhÈKÙš)ŞXùXÉnXˆni®8#Â÷ãÆ'WGFöâG—SÒ&'WGFöâ"öä6Æ–6³×²‚’Óâ÷VåæVÂ‚&&–ÆÂ"—ÓîûÈ²k{¾Kˆš“Âö'WGFöããÂöF—cà¢ÆF—b6Æ74æÖSÒ&&–ÆÂÖw&–B#à¢¶FFæ&–ÆÇ2æÖ‚†&–ÆÂ’Óâ°¢6öç7BF–Ç•6†&RÒ&–ÆÄF–Ç•6†&R†&–ÆÂ“°¢6öç7BÖöFRÒ&–ÆÄÖöFTöb†&–ÆÂ“°¢6öç7BVæBÒ&–ÆÄVæB†&–ÆÂ“°¢6öç7BF—2ÒVæBò–æ6ÇW6—fTF—2†&–ÆÅ7F'B†&–ÆÂ’ÂVæB’¢°¢&WGW&â€¢Æ'F–6ÆR¶W“×¶&–ÆÂæ–GÓà¢Ç7â6Æ74æÖSÒ&&–ÆÂÖÖ&²#ç¶ÖöFRÓÓÒ'÷7G–B"ò.kB"¢.yKR'ÓÂ÷7ãà¢ÆF—cãÇ6ÖÆÃç¶ÖöFRÓÓÒ'÷7G–B"òXXyJYîK¹‚+rG¶F—7ÒZJ–¢F–Ç•6†&RÓÓÒçVÆÂò.XXK¹YîyJ‚+r[è^i»NikKÙš)Ò"¢XXK¹YîyJ‚+r[{.ŠêzérG¶F—7ÒZJ–ÓÂ÷6ÖÆÃãÆƒ3ç¶&–ÆÂææÖWÓÂöƒ3ãÇç¶ÖöFRÓÓÒ'÷7G–B"òG¶ÖöæW’†&–ÆÂæÖ÷VçB—Ò+rG¶&–ÆÅ7F'B†&–ÆÂ—Òˆ{2G¶VæGÖ¢F–Ç•6†&RÓÓÒçVÆÂòG¶ÖöæW’†&–ÆÂæÖ÷VçB—ÒXX^XÆ¢[{.khˆ	rG¶ÖöæW’†&–ÆÄÆÆö6FVEF÷FÂ†&–ÆÂ’óò—ÖÓÂ÷ãÂöF—cà¢ÆF—b6Æ74æÖSÒ&&–ÆÂ×6–FR#ãÇ7G&öæsç¶F–Ç•6†&RÓÓÒçVÆÂò.[è^{¹>zér"¢ÖöæW’†F–Ç•6†&R—×¶F–Ç•6†&RÓÒçVÆÂbbÇ6ÖÆÃâşZJ“Â÷6ÖÆÃçÓÂ÷7G&öæsãÆF—cãÆ'WGFöâG—SÒ&'WGFöâ"öä6Æ–6³×²‚’ÓâVF—D&–ÆÂ†&–ÆÂ—Óç¶ÖöFRÓÓÒ'&W–B"bbF–Ç•6†&RÓÓÒçVÆÂò.i»NikKÙš)Ò"¢.{Én‹é'ÓÂö'WGFöããÆ'WGFöâG—SÒ&'WGFöâ"öä6Æ–6³×²‚’ÓâFVÆWFT&–ÆÂ†&–ÆÂæ–B—ÓîXŠ™šCÂö'WGFöããÂöF—cãÂöF—cà¢Âö'F–6ÆSà¢“°¢Ò—Ğ¢ÂöF—cà¢Â÷6V7F–öãà¢—Ğ¢ÂöF—cà¢—Ğ¢ÂöF—cà¢Â÷6V7F–öãà ¢Ææb6Æ74æÖSÒ&&÷GFöÒÖæb"&–ÖÆ&VÃÒ.h˜¾iË®zºşK‹¾ŠhX©şˆ;Ò#à¢Æ'WGFöâ6Æ74æÖS×·f–WrÓÓÒ'FöF’"ò&7F—fR"¢"'ÒG—SÒ&'WGFöâ"öä6Æ–6³×²‚’Óâæf–vFR‚'FöF’"—ÓãÇ7ãî(È#Â÷7ããÆ#îiz^[‹ƒÂö#ãÂö'WGFöãà¢Æ'WGFöâ6Æ74æÖS×·f–WrÓÓÒ&—FV×2"ò&7F—fR"¢"'ÒG—SÒ&'WGFöâ"öä6Æ–6³×²‚’Óâæf–vFR‚&—FV×2"—ÓãÇ7ãî)jÂ÷7ããÆ#î{Úîxš™{CÂö#ãÂö'WGFöãà¢Æ'WGFöâ6Æ74æÖSÒ'&V6÷&BÖf""G—SÒ&'WGFöâ"öä6Æ–6³×²‚’Óâ÷VåæVÂ‚&—FVÒ"—ÓãÇ7ãîûÈ³Â÷7ããÆ#îk{¾XªxšY8Âö#ãÂö'WGFöãà¢Æ'WGFöâ6Æ74æÖS×·f–WrÓÓÒ&ÆVFvW""ò&7F—fR"¢"'ÒG—SÒ&'WGFöâ"öä6Æ–6³×²‚’Óâæf–vFR‚&ÆVFvW""—ÓãÇ7ãî(šÂ÷7ããÆ#îyIşkK¾{óÂö#ãÂö'WGFöãà¢Âöæcà ¢·æVÂbb€¢ÆF—b6Æ74æÖSÒ&ÖöFÂÖ&6¶G&÷"&öÆSÒ'&W6VçFF–öâ"öäÖ÷W6TF÷vã×²‚’Óâ6WEæVÂ†çVÆÂ—Óà¢Ç6V7F–öâ6Æ74æÖSÒ&f÷&Ò×æVÂ"&öÆSÒ&F–Æör"&–ÖÖöFÃÒ'G'VR"&–ÖÆ&VÆÆVF'“Ò'æVÂ×F—FÆR"öäÖ÷W6TF÷vã×²†WfVçB’ÓâWfVçBç7F÷&÷vF–öâ‚—Óà¢ÆF—b6Æ74æÖSÒ&f÷&ÒÖ†VFW"#à¢ÆF—cãÇç·æVÂÓÓÒ&—FVÒ"ò.iKn‹ù¾{Úîxš™{B"¢æVÂÓÓÒ'&V6÷&B"ò†VF—F–æu&V6÷&D–Bò.‹>i[N[{.iÈŠë[ÙR"¢.KˆjÊ˜Z[Ò"’¢æVÂÓÓÒ&–×÷'B"ò.K¸îŠê.XÙ^˜xÎŠønXŠ²"¢VF—F–æt&–ÆÄ–Bò.Š^XX^‹JnXÙ^Kúhò"¢.hÈZéî™˜^ik[ÈşŠêzér'ÓÂ÷ãÆƒ"–CÒ'æVÂ×F—FÆR#ç·æVÂÓÓÒ&—FVÒ"ò.k{¾KˆK»b"¢æVÂÓÓÒ'&V6÷&B"ò†VF—F–æu&V6÷&D–Bò.{Én‹éŠë[ÙR"¢.ZI®˜Šë[ÙR"’¢æVÂÓÓÒ&–×÷'B"ò.ZûÎXZ^Šê.XÙ^hŠ®Y»â"¢VF—F–æt&–ÆÄ–Bò.{Én‹é[^Zën‹JnXÙR"¢.k{¾Kˆš[^Zën‹JnXÙR'ÓÂöƒ#ãÂöF—cà¢Æ'WGFöâG—SÒ&'WGFöâ"öä6Æ–6³×²‚’Óâ6WEæVÂ†çVÆÂ—Ò&–ÖÆ&VÃÒ.X[>™zÒ#ì9sÂö'WGFöãà¢ÂöF—cà ¢·æVÂÓÓÒ&—FVÒ"bb€¢Æf÷&Òöå7V&Ö—C×¶FD—FV×Óà¢ÆÆ&VÃãÇ7ãîK‰ÎŠ[şXú¾K¸K˜ƒÂ÷7ããÆ–çWBWFôfö7W2fÇVS×¶—FVÔæÖWÒöä6†ævS×²†WfVçB’Óâ6WD—FVÔæÖR†WfVçBçF&vWBçfÇVR—ÒÆ6V†öÆFW#Ò.Kè¾Zh.ûÉ®Zˆ>Zˆ>ˆùÂ"&WV—&VBóãÂöÆ&VÃà¢ÆF—b6Æ74æÖSÒ&f–VÆB×&÷r#à¢ÆÆ&VÃãÇ7ãîK›K¨nZI®[	™+Â÷7ããÆF—b6Æ74æÖSÒ&–çWB×v—F‚×Væ—B#ãÆ“ì*SÂö“ãÆ–çWBG—SÒ&çVÖ&W""–çWDÖöFSÒ&FV6–ÖÂ"Ö–ãÒ#ã"7FWÒ#ã"fÇVS×¶—FVÔÖ÷VçGÒöä6†ævS×²†WfVçB’Óâ6WD—FVÔÖ÷VçB†WfVçBçF&vWBçfÇVR—ÒÆ6V†öÆFW#Ò#ã"&WV—&VBóãÂöF—cãÂöÆ&VÃà¢ÆÆ&VÃãÇ7ãîiKîYÊY:®Kˆ{³Â÷7ããÇ6VÆV7BfÇVS×¶—FVÔ6FVv÷'—Òöä6†ævS×²†WfVçB’Óâ6WD—FVÔ6FVv÷'’†WfVçBçF&vWBçfÇVR2—FVÔ6FVv÷'’—ÓãÆ÷F–öãîš9şiÙÂö÷F–öããÆ÷F–öãîiz^yJƒÂö÷F–öããÆ÷F–öãîX[nK¹cÂö÷F–öããÂ÷6VÆV7CãÂöÆ&VÃà¢ÂöF—cà¢ÆF—b6Æ74æÖSÒ&f–VÆB×&÷r#à¢ÆÆ&VÃãÇ7ãîKÛşyJjÊi[Â÷7ããÇ6VÆV7BfÇVS×¶—FVÕW6UÆçÒöä6†ævS×²†WfVçB’Óâ6WD—FVÕW6UÆâ†WfVçBçF&vWBçfÇVR2W6UÆâ—ÓãÆ÷F–öâfÇVSÒ'Væ¶æ÷vâ#îi¨.i{nKˆŞzîZé£Âö÷F–öããÆ÷F–öâfÇVSÒ&¶æ÷vâ#î[{.yú^h¾jÊi[Âö÷F–öããÂ÷6VÆV7CãÂöÆ&VÃà¢¶—FVÕW6UÆâÓÓÒ&¶æ÷vâ"bbÆÆ&VÃãÇ7ãîh¾X[XúşKº^yJXzjÊÂ÷7ããÆ–çWBG—SÒ&çVÖ&W""–çWDÖöFSÒ&çVÖW&–2"Ö–ãÒ#"7FWÒ#"fÇVS×¶—FVÕF÷FÅW6W7Òöä6†ævS×²†WfVçB’Óâ6WD—FVÕF÷FÅW6W2†WfVçBçF&vWBçfÇVR—ÒÆ6V†öÆFW#Ò.Kè¾Zh.ûÉ£‚"&WV—&VBóãÂöÆ&VÃçĞ¢ÂöF—cà¢ÆÆ&VÃãÇ7ãîiJşK¹iz^iÉóÂ÷7ããÆ–çWBG—SÒ&FFR"fÇVS×¶—FVÔFFWÒöä6†ævS×²†WfVçB’Óâ6WD—FVÔFFR†WfVçBçF&vWBçfÇVR—Ò&WV—&VBóãÂöÆ&VÃà¢Æ'WGFöâ6Æ74æÖSÒ'7V&Ö—BÖ'WGFöâ"G—SÒ'7V&Ö—B#îiKn‹ù¾{Úîxš™{CÂö'WGFöãà¢Âöf÷&Óà¢—Ğ ¢·æVÂÓÓÒ'&V6÷&B"bb€¢Æf÷&Òöå7V&Ö—C×·6fU&V6÷&GÓà¢ÆÆ&VÃãÇ7ãî‹ùjÊiŠşK¸K˜ƒÂ÷7ããÆ–çWBfÇVS×·&V6÷&EF—FÆWÒöä6†ævS×²†WfVçB’Óâ6WE&V6÷&EF—FÆR†WfVçBçF&vWBçfÇVR—ÒÆ6V†öÆFW#Ò.Kè¾Zh.ûÉ®K¸®ZJi™®šZÒ"óãÂöÆ&VÃà¢ÆÆ&VÃãÇ7ãîKÛşyJiz^iÉşY(Îi{n™{CÂ÷7ããÆ–çWBG—SÒ&FFWF–ÖRÖÆö6Â"fÇVS×·&V6÷&DFFUF–ÖWÒöä6†ævS×²†WfVçB’Óâ6WE&V6÷&DFFUF–ÖR†WfVçBçF&vWBçfÇVR—Ò&WV—&VBóãÂöÆ&VÃà¢Æf–VÆG6WCà¢ÆÆVvVæCîX»î˜‹ùjÊyJX‹y¨NK‰ÎŠ[óÂöÆVvVæCà¢ÆF—b6Æ74æÖSÒ&6†V6²ÖÆ—7B#à¢·&V6÷&D6†ö–6T—FV×2æÖ‚†—FVÒ’Óâ°¢6öç7B6†V6¶VBÒ6VÆV7FVD–G2æ–æ6ÇVFW2†—FVÒæ–B“°¢&WGW&â€¢ÆF—b6Æ74æÖS×¶6†V6²×&÷rG¶6†V6¶VBò&6†V6¶VB"¢"'ÖÒ¶W“×¶—FVÒæ–GÓà¢Æ'WGFöâG—SÒ&'WGFöâ"6Æ74æÖSÒ&—FVÒÖ6†V6²"öä6Æ–6³×²‚’ÓâFövvÆU6VÆV7FVB†—FVÒæ–B—Ò&–×&W76VC×¶6†V6¶VGÓà¢Ç7ãç¶6†V6¶VBò.)É2"¢"'ÓÂ÷7ããÆ#ç¶—FVÒææÖWÓÂö#ãÇ6ÖÆÃî[{.{¸şyJ‹ør¶—FVÒçW6T6÷VçGÒjÊÂ÷6ÖÆÃà¢Âö'WGFöãà¢¶6†V6¶VBbbVF—F–æu&V6÷&D–BbbÆÆ&VÂ6Æ74æÖSÒ&f–æ—6‚Ö6†V6²#ãÆ–çWBG—SÒ&6†V6¶&÷‚"6†V6¶VC×¶f–æ—6„–G2æ–æ6ÇVFW2†—FVÒæ–B—Òöä6†ævS×²‚’ÓâFövvÆTf–æ—6†VB†—FVÒæ–B—Òóâ‹ùjÊjÚ>Z[ŞyJZèÃÂöÆ&VÃçĞ¢ÂöF—cà¢“°¢Ò—Ğ¢·&V6÷&D6†ö–6T—FV×2æÆVæwF‚ÓÓÒbbÇ6Æ74æÖSÒ&æòÖ—FV×2#î{Úîxš™{N‹ùk*iÈK‰ÎŠ[şûÈÎŠû~XXk{¾KˆK»n8#Â÷çĞ¢ÂöF—cà¢Âöf–VÆG6WCà¢Æ'WGFöâ6Æ74æÖSÒ'7V&Ö—BÖ'WGFöâ"G—SÒ'7V&Ö—B"F—6&ÆVC×·6VÆV7FVD–G2æÆVæwF‚ÓÓÒÓç¶VF—F–æu&V6÷&D–Bò.KùŞZÙKúîiK’"¢hùKªNiÊÎjÊKÛşyJ‚G·6VÆV7FVD–G2æÆVæwF‚âòûÈ‚G·6VÆV7FVD–G2æÆVæwF‡ÒšûÈ–¢"'ÖÓÂö'WGFöãà¢Âöf÷&Óà¢—Ğ ¢·æVÂÓÓÒ&–×÷'B"bb€¢Æf÷&Ò6Æ74æÖSÒ&–×÷'BÖf÷&Ò"öå7V&Ö—C×¶6öæf—&Ô–×÷'FVD—FV×7Óà¢ÆÆ&VÂ6Æ74æÖSÒ'WÆöB×¦öæR#à¢Æ–çWBG—SÒ&f–ÆR"66WCÒ&–ÖvRò¢"öä6†ævS×²†WfVçB’Óâ&VD÷&FW%67&VVç6†÷B†WfVçBçF&vWBæf–ÆW3òå³Ò—Òóà¢Ç7ãî)j3Â÷7ãà¢Æ#ç¶–×÷'E7FGW2ÓÓÒ&–FÆR"ò.˜hºŠê.XÙ^hŠ®Y»â"¢.˜xŞik˜hºhŠ®Y»â'ÓÂö#à¢Ç6ÖÆÃîiJşhÈ[êîKú8kyZéŞ8h»ÎZI®ZI®zØŠê.XÙ^hŠ®Y»ãÂ÷6ÖÆÃà¢ÂöÆ&VÃà ¢¶–×÷'E&Wf–WrbbÆ–Ör6Æ74æÖSÒ&–×÷'B×&Wf–Wr"7&3×¶–×÷'E&Wf–WwÒÇCÒ.[è^ŠønXŠ¾y¨NŠê.XÙ^hŠ®Y»â"óçĞ ¢¶–×÷'E7FGW2ÓÓÒ'&VF–ær"bb€¢ÆF—b6Æ74æÖSÒ&–×÷'B×&VF–ær"&öÆSÒ'7FGW2#à¢ÆF—cãÇ7â7G–ÆS×·²v–GFƒ¢G´ÖF‚æÖ‚ƒbÂÖF‚ç&÷VæB†–×÷'E&öw&W72¢’—ÒV×ÒóãÂöF—cà¢Çç¶–×÷'DÖW76vWÒ+r´ÖF‚ç&÷VæB†–×÷'E&öw&W72¢—ÒSÂ÷à¢ÂöF—cà¢—Ğ ¢¶–×÷'E7FGW2ÓÓÒ&W'&÷""bbÆF—b6Æ74æÖSÒ&–×÷'BÖÖW76vRW'&÷""&öÆSÒ&ÆW'B#ç¶–×÷'DÖW76vWÓÂöF—cçĞ ¢¶–×÷'E7FGW2ÓÓÒ'&Wf–Wr"bb€¢Ãà¢ÆF—b6Æ74æÖSÒ&–×÷'BÖÖW76vR#ãÆ#ç¶–×÷'DÖW76vWÓÂö#ãÇ7ãîYŞz{Y(Î˜yš)Ş˜;ŞXúşKº^y»Nhê^KúîiKûÈÎzîŠêNizŠúşYîXhŞk{¾Xª8#Â÷7ããÂöF—cà¢ÆF—b6Æ74æÖSÒ&–×÷'BÖ—FV×2#à¢¶–×÷'DG&gG2æÖ‚†—FVÒÂ–æFW‚’Óâ€¢Æ'F–6ÆR6Æ74æÖSÒ&–×÷'BÖ—FVÒ"¶W“×¶—FVÒæ–GÓà¢ÆF—b6Æ74æÖSÒ&–×÷'BÖ—FVÒÖ†VB#ãÆ#îYXnY8¶–æFW‚²ÓÂö#ãÆ'WGFöâG—SÒ&'WGFöâ"öä6Æ–6³×²‚’Óâ6WD–×÷'DG&gG2‚†7W'&VçB’Óâ7W'&VçBæf–ÇFW"‚‡fÇVR’ÓâfÇVRæ–BÓÒ—FVÒæ–B’—ÓîXŠ™šCÂö'WGFöããÂöF—cà¢ÆÆ&VÃãÇ7ãîYXnY8YŞz{Â÷7ããÆ–çWBfÇVS×¶—FVÒææÖWÒöä6†ævS×²†WfVçB’ÓâWFFT–×÷'DG&gB†—FVÒæ–BÂ²æÖS¢WfVçBçF&vWBçfÇVRÒ—Ò&WV—&VBóãÂöÆ&VÃà¢ÆF—b6Æ74æÖSÒ&–×÷'BÖ—FVÒÖf–VÆG2#à¢ÆÆ&VÃãÇ7ãîZéîK¹˜yš)ÓÂ÷7ããÆF—b6Æ74æÖSÒ&–çWB×v—F‚×Væ—B#ãÆ“ì*SÂö“ãÆ–çWBG—SÒ&çVÖ&W""–çWDÖöFSÒ&FV6–ÖÂ"Ö–ãÒ#ã"7FWÒ#ã"fÇVS×¶—FVÒæÖ÷VçGÒöä6†ævS×²†WfVçB’ÓâWFFT–×÷'DG&gB†—FVÒæ–BÂ²Ö÷VçC¢WfVçBçF&vWBçfÇVRÒ—Ò&WV—&VBóãÂöF—cãÂöÆ&VÃà¢ÆÆ&VÃãÇ7ãîi[˜xóÂ÷7ããÆ–çWBG—SÒ&çVÖ&W""–çWDÖöFSÒ&çVÖW&–2"Ö–ãÒ#"7FWÒ#"fÇVS×¶—FVÒçVçF—G—Òöä6†ævS×²†WfVçB’ÓâWFFT–×÷'DG&gB†—FVÒæ–BÂ²VçF—G“¢WfVçBçF&vWBçfÇVRÒ—ÒóãÂöÆ&VÃà¢ÆÆ&VÃãÇ7ãîh¾jÊi[ûÈXúş˜ûÈ“Â÷7ããÆ–çWBG—SÒ&çVÖ&W""–çWDÖöFSÒ&çVÖW&–2"Ö–ãÒ#"7FWÒ#"fÇVS×¶—FVÒçF÷FÅW6W7Òöä6†ævS×²†WfVçB’ÓâWFFT–×÷'DG&gB†—FVÒæ–BÂ²F÷FÅW6W3¢WfVçBçF&vWBçfÇVRÒ—ÒÆ6V†öÆFW#Ò.KˆŞzîZé®XúşyYz›¢"óãÂöÆ&VÃà¢ÆÆ&VÃãÇ7ãîXˆn{³Â÷7ããÇ6VÆV7BfÇVS×¶—FVÒæ6FVv÷'—Òöä6†ævS×²†WfVçB’ÓâWFFT–×÷'DG&gB†—FVÒæ–BÂ²6FVv÷'“¢WfVçBçF&vWBçfÇVR2—FVÔ6FVv÷'’Ò—ÓãÆ÷F–öãîš9şiÙÂö÷F–öããÆ÷F–öãîiz^yJƒÂö÷F–öããÆ÷F–öãîX[nK¹cÂö÷F–öããÂ÷6VÆV7CãÂöÆ&VÃà¢ÂöF—cà¢ÆÆ&VÃãÇ7ãîŠxNjÃÂ÷7ããÆ–çWBfÇVS×¶—FVÒç7V7Òöä6†ævS×²†WfVçB’ÓâWFFT–×÷'DG&gB†—FVÒæ–BÂ²7V3¢WfVçBçF&vWBçfÇVRÒ—ÒÆ6V†öÆFW#Ò.XúşKˆŞZ²"óãÂöÆ&VÃà¢Âö'F–6ÆSà¢’—Ğ¢ÂöF—cà¢ÆÆ&VÃãÇ7ãîiJşK¹iz^iÉóÂ÷7ããÆ–çWBG—SÒ&FFR"fÇVS×¶–×÷'DFFWÒöä6†ævS×²†WfVçB’Óâ6WD–×÷'DFFR†WfVçBçF&vWBçfÇVR—Ò&WV—&VBóãÂöÆ&VÃà¢Æ'WGFöâ6Æ74æÖSÒ'7V&Ö—BÖ'WGFöâ"G—SÒ'7V&Ö—B"F—6&ÆVC×¶–×÷'DG&gG2æÆVæwF‚ÓÓÒÓîzîŠêNk{¾Xª¶–×÷'DG&gG2æÆVæwF‡ÒK»nYXnY8Âö'WGFöãà¢Âóà¢—Ğ¢Âöf÷&Óà¢—Ğ ¢·æVÂÓÓÒ&&–ÆÂ"bb€¢Æf÷&Òöå7V&Ö—C×·6fT&–ÆÇÓà¢ÆÆ&VÃãÇ7ãîŠêzé~ik[ÈóÂ÷7ããÇ6VÆV7BfÇVS×¶&–ÆÄÖöFWÒöä6†ævS×²†WfVçB’Óâ6WD&–ÆÄÖöFR†WfVçBçF&vWBçfÇVR2&–ÆÄÖöFR—ÓãÆ÷F–öâfÇVSÒ'÷7G–B#îXXyJYîK¹‚+rkN‹K8xx>k	N‹K“Âö÷F–öããÆ÷F–öâfÇVSÒ'&W–B#îXXK¹YîyJ‚+rš(NK¹yK^‹K“Âö÷F–öããÂ÷6VÆV7CãÂöÆ&VÃà¢ÆF—b6Æ74æÖSÒ&f÷&Ò×F—#ãÆ#ç¶&–ÆÄÖöFRÓÓÒ'÷7G–B"ò.‹JnXÙ^X{®iÚ^YîŠ^zér"¢.XX^XÎXXŠëiJşK¹ûÈÎKÙš)Şi»NikYîXhŞXˆni¢'ÓÂö#ãÇ7ãç¶&–ÆÄÖöFRÓÓÒ'÷7G–B"ò.Z¾Xi‹JnXÙ^Šhny¹ny¨N[ÈZx¾Y(Î{¹>iÙşiz^iÉşûÈÎ‹KyJKÉ®Š^X‹‹ùjë^i{n™{N8""¢.i¨.i{nKˆŞyú^˜>ˆ;ŞyJZI®K˜^K™şk*X[>{;¾ûÈÎ[Ù>X˜ŞKÙš)ŞXúşKº^Kº^YîXhŞŠ^XX^8"'ÓÂ÷7ããÂöF—cà¢ÆÆ&VÃãÇ7ãîYŞz{Â÷7ããÆ–çWBWFôfö7W2fÇVS×¶&–ÆÄæÖWÒöä6†ævS×²†WfVçB’Óâ6WD&–ÆÄæÖR†WfVçBçF&vWBçfÇVR—ÒÆ6V†öÆFW#×¶&–ÆÄÖöFRÓÓÒ'÷7G–B"ò.Kè¾Zh.ûÉ£.iÈkN‹K’"¢.Kè¾Zh.ûÉ£.iÈyK^‹KXX^XÂ'Ò&WV—&VBóãÂöÆ&VÃà¢ÆF—b6Æ74æÖSÒ&f–VÆB×&÷r#à¢ÆÆ&VÃãÇ7ãç¶&–ÆÄÖöFRÓÓÒ'÷7G–B"ò.‹JnXÙ^˜yš)Ò"¢.XX^XÎ˜yš)Ò'ÓÂ÷7ããÆF—b6Æ74æÖSÒ&–çWB×v—F‚×Væ—B#ãÆ“ì*SÂö“ãÆ–çWBG—SÒ&çVÖ&W""–çWDÖöFSÒ&FV6–ÖÂ"Ö–ãÒ#ã"7FWÒ#ã"fÇVS×¶&–ÆÄÖ÷VçGÒöä6†ævS×²†WfVçB’Óâ6WD&–ÆÄÖ÷VçB†WfVçBçF&vWBçfÇVR—ÒÆ6V†öÆFW#Ò#ã"&WV—&VBóãÂöF—cãÂöÆ&VÃà¢ÆÆ&VÃãÇ7ãç¶&–ÆÄÖöFRÓÓÒ'÷7G–B"ò.iJşK¹iz^iÉò"¢.XX^XÎiz^iÉò'ÓÂ÷7ããÆ–çWBG—SÒ&FFR"fÇVS×¶&–ÆÄFFWÒöä6†ævS×²†WfVçB’Óâ6WD&–ÆÄFFR†WfVçBçF&vWBçfÇVR—Ò&WV—&VBóãÂöÆ&VÃà¢ÂöF—cà ¢¶&–ÆÄÖöFRÓÓÒ'÷7G–B"ò€¢Ãà¢ÆF—b6Æ74æÖSÒ&f–VÆB×&÷r#à¢ÆÆ&VÃãÇ7ãî‹JniÉş[ÈZx³Â÷7ããÆ–çWBG—SÒ&FFR"fÇVS×¶&–ÆÅ7F'DFFWÒöä6†ævS×²†WfVçB’Óâ6WD&–ÆÅ7F'DFFR†WfVçBçF&vWBçfÇVR—Ò&WV—&VBóãÂöÆ&VÃà¢ÆÆ&VÃãÇ7ãî‹JniÉş{¹>iÙóÂ÷7ããÆ–çWBG—SÒ&FFR"Ö–ã×¶&–ÆÅ7F'DFFWÒfÇVS×¶&–ÆÄVæDFFWÒöä6†ævS×²†WfVçB’Óâ6WD&–ÆÄVæDFFR†WfVçBçF&vWBçfÇVR—Ò&WV—&VBóãÂöÆ&VÃà¢ÂöF—cà¢ÆF—b6Æ74æÖSÒ&&–ÆÂ×&Wf–Wr#ãÇ7ãç¶–æ6ÇW6—fTF—2†&–ÆÅ7F'DFFRÂ&–ÆÄVæDFFR—ÒZJ[›>YØ~jøşZJ“Â÷7ããÇ7G&öæsç´çVÖ&W"†&–ÆÄÖ÷VçB’âòÖöæW’„çVÖ&W"†&–ÆÄÖ÷VçB’ò–æ6ÇW6—fTF—2†&–ÆÅ7F'DFFRÂ&–ÆÄVæDFFR’’¢,*Sã'ÓÂ÷7G&öæsãÂöF—cà¢Âóà¢’¢€¢Ãà¢ÆF—b6Æ74æÖSÒ&f–VÆB×&÷r#à¢ÆÆ&VÃãÇ7ãîXX^XÎX˜ŞKÙš)ÓÂ÷7ããÆF—b6Æ74æÖSÒ&–çWB×v—F‚×Væ—B#ãÆ“ì*SÂö“ãÆ–çWBG—SÒ&çVÖ&W""–çWDÖöFSÒ&FV6–ÖÂ"Ö–ãÒ#"7FWÒ#ã"fÇVS×¶&–ÆÄ÷Væ–æt&Ææ6WÒöä6†ævS×²†WfVçB’Óâ6WD&–ÆÄ÷Væ–æt&Ææ6R†WfVçBçF&vWBçfÇVR—ÒÆ6V†öÆFW#Ò#ã"óãÂöF—cãÂöÆ&VÃà¢ÆÆ&VÃãÇ7ãî[Ù>X˜ŞXšKÙKÙš)ŞûÈXúşzˆŞYîZ¾ûÈ“Â÷7ããÆF—b6Æ74æÖSÒ&–çWB×v—F‚×Væ—B#ãÆ“ì*SÂö“ãÆ–çWBG—SÒ&çVÖ&W""–çWDÖöFSÒ&FV6–ÖÂ"Ö–ãÒ#"7FWÒ#ã"fÇVS×¶&–ÆÅ&VÖ–æ–æt&Ææ6WÒöä6†ævS×²†WfVçB’Óâ6WD&–ÆÅ&VÖ–æ–æt&Ææ6R†WfVçBçF&vWBçfÇVR—ÒÆ6V†öÆFW#Ò.i¨.i{nKˆŞyú^˜>XúşyYz›¢"óãÂöF—cãÂöÆ&VÃà¢ÂöF—cà¢¶&–ÆÅ&VÖ–æ–æt&Ææ6RçG&–Ò‚’ÓÒ""bbÆÆ&VÃãÇ7ãîKÙš)ŞŠë[Ù^iz^iÉóÂ÷7ããÆ–çWBG—SÒ&FFR"Ö–ã×¶&–ÆÄFFWÒfÇVS×¶&–ÆÄ&Ææ6TFFWÒöä6†ævS×²†WfVçB’Óâ6WD&–ÆÄ&Ææ6TFFR†WfVçBçF&vWBçfÇVR—Ò&WV—&VBóãÂöÆ&VÃçĞ¢ÆF—b6Æ74æÖSÒ&&–ÆÂ×&Wf–Wr#ãÇ7ãç¶&–ÆÅ&VÖ–æ–æt&Ææ6RçG&–Ò‚’ÓÓÒ""ò.[Ù>X˜Şx«nh"¢[{.khˆ	rG¶ÖöæW’„ÖF‚æÖ‚ƒÂ„çVÖ&W"†&–ÆÄ÷Væ–æt&Ææ6R’ÇÂ’²„çVÖ&W"†&–ÆÄÖ÷VçB’ÇÂ’ÒçVÖ&W"†&–ÆÅ&VÖ–æ–æt&Ææ6R’’—ÖÓÂ÷7ããÇ7G&öæsç¶&–ÆÅ&VÖ–æ–æt&Ææ6RçG&–Ò‚’ÓÓÒ""ò.[è^{¹>zér"¢ÖöæW’„ÖF‚æÖ‚ƒÂ„çVÖ&W"†&–ÆÄ÷Væ–æt&Ææ6R’ÇÂ’²„çVÖ&W"†&–ÆÄÖ÷VçB’ÇÂ’ÒçVÖ&W"†&–ÆÅ&VÖ–æ–æt&Ææ6R’’ò–æ6ÇW6—fTF—2†&–ÆÄFFRÂ&–ÆÄ&Ææ6TFFR’—×¶&–ÆÅ&VÖ–æ–æt&Ææ6RçG&–Ò‚’ÓÒ""bbÇ6ÖÆÃâşZJ“Â÷6ÖÆÃçÓÂ÷7G&öæsãÂöF—cà¢Âóà¢—Ğ¢Æ'WGFöâ6Æ74æÖSÒ'7V&Ö—BÖ'WGFöâ"G—SÒ'7V&Ö—B#ç¶VF—F–æt&–ÆÄ–Bò.KùŞZÙKúîiK’"¢.KùŞZÙ‹ùš‹JnXÙR'ÓÂö'WGFöãà¢Âöf÷&Óà¢—Ğ¢Â÷6V7F–öãà¢ÂöF—cà¢—Ğ¢ÂöÖ–ãà¢“°§Ğ
