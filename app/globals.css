@@ -919,6 +919,46 @@ select:focus { border-color: #78897e; box-shadow: 0 0 0 4px rgba(105,121,111,.10
 .check-row.checked { border-color: rgba(91,111,97,.46); background: rgba(224,230,224,.70); }
 .bill-preview { border-radius: 16px 16px 16px 6px; background: linear-gradient(145deg, #75867b, #5b6c62); }
 
+.sync-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 0 14px;
+  border: 1px solid rgba(102, 119, 108, .18);
+  border-radius: 13px 13px 13px 5px;
+  color: #46544b;
+  background: rgba(250, 250, 246, .72);
+  box-shadow: 0 8px 22px rgba(62, 76, 66, .08);
+  cursor: pointer;
+}
+.sync-pill span { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: rgba(110, 130, 116, .14); font-size: 11px; }
+.sync-pill b { font-size: 10px; }
+.sync-pill.synced { color: #375343; border-color: rgba(82, 116, 94, .25); background: rgba(228, 237, 229, .78); }
+.sync-pill.saving span,
+.sync-pill.connecting span { animation: sync-spin 1.2s linear infinite; }
+.sync-pill.error { color: #784f48; background: rgba(244, 229, 225, .78); }
+@keyframes sync-spin { to { transform: rotate(360deg); } }
+
+.sync-form { gap: 17px; }
+.sync-connected { display: flex; align-items: center; gap: 13px; padding: 17px; border: 1px solid rgba(91, 120, 100, .2); border-radius: 16px 16px 16px 6px; background: rgba(226, 236, 227, .74); }
+.sync-connected > span { display: grid; place-items: center; width: 34px; height: 34px; flex: 0 0 auto; border-radius: 50%; color: white; background: #657a6c; }
+.sync-connected b,
+.sync-connected small { display: block; }
+.sync-connected b { color: #34463a; font-size: 12px; }
+.sync-connected small { margin-top: 4px; color: #657169; font-size: 9px; }
+.sync-code-input,
+.sync-code-display { display: flex; gap: 8px; align-items: stretch; }
+.sync-code-input input { flex: 1; min-width: 0; text-transform: uppercase; letter-spacing: .08em; }
+.sync-code-input button,
+.sync-code-display button { flex: 0 0 auto; padding: 0 13px; border: 1px solid rgba(100, 119, 106, .2); border-radius: 11px; color: #526158; background: rgba(249, 250, 246, .76); font-size: 9px; font-weight: 700; cursor: pointer; }
+.sync-code-display { padding: 13px 14px; border: 1px solid rgba(103,120,108,.19); border-radius: 11px; background: rgba(255,255,252,.70); }
+.sync-code-display b { flex: 1; align-self: center; color: #334038; font-size: 16px; letter-spacing: .1em; }
+.sync-message { min-height: 18px; color: #607067; font-size: 9px; line-height: 1.5; }
+.sync-message.error { color: #87574f; }
+.sync-privacy { display: block; color: #778179; font-size: 8px; line-height: 1.65; text-align: center; }
+.secondary-danger { padding: 12px; border: 1px solid rgba(138, 91, 82, .2); border-radius: 12px; color: #855d56; background: rgba(246, 237, 234, .65); font-size: 10px; font-weight: 700; cursor: pointer; }
+
 @media (max-width: 980px) {
   .metric-grid { margin-left: 17px; margin-right: 17px; }
   .welcome-figure { width: 166px; height: 166px; }
@@ -934,6 +974,8 @@ select:focus { border-color: #78897e; box-shadow: 0 0 0 4px rgba(105,121,111,.10
   body::after { width: 280px; height: 230px; right: -35%; bottom: 10%; opacity: .46; }
   .app-stage { padding-left: 13px; padding-right: 13px; }
   .app-header { height: 88px; }
+  .sync-pill { min-height: 34px; padding: 0 10px; }
+  .sync-pill b { font-size: 9px; }
   .welcome-card {
     min-height: 344px;
     overflow: hidden;

@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 
 type ItemCategory = "食材" | "日用" | "其他";
 type ItemStatus = "active" | "finished";
@@ -8,7 +8,7 @@ type UsePlan = "unknown" | "known";
 type BillMode = "postpaid" | "prepaid";
 type View = "today" | "items" | "ledger";
 type LedgerTab = "records" | "settled" | "bills";
-type Panel = "item" | "record" | "bill" | "import" | null;
+type Panel = "item" | "record" | "bill" | "import" | "sync" | null;
 type RecentRange = "today" | "week" | "month" | "previous" | "custom";
 
 type StockItem = {
@@ -41,8 +41,14 @@ type UtilityBill = {
 };
 type SavedData = { items: StockItem[]; records: UseRecord[]; bills: UtilityBill[] };
 type ImportCandidate = { id: string; name: string; amount: string; spec: string; quantity: string; totalUses: string; category: ItemCategory };
+type SyncSession = { code: string; accountId: string; authToken: string; encryptionKey: string };
+type SyncStatus = "offline" | "connecting" | "synced" | "saving" | "error";
 
 const STORAGE_KEY = "tantan-inventory-v2";
+const SYNC_SESSION_KEY = "tantan-sync-session-v1";
+const SYNC_API_URL = typeof window !== "undefined" && window.location.hostname === "fishlay1991.github.io"
+  ? "https://tantan-expense-splitter-1211.peppy-thyme-3004.chatgpt.site/api/sync"
+  : "/api/sync";
 const ORDER_SEED_KEY = "tantan-order-seed-20261211";
 const CLEANUP_KEY = "tantan-remove-unrequested-demo-20261212";
 const UNREQUESTED_DEMO_NAMES = new Set(["娃娃菜", "鸡蛋", "洗衣液"]);
@@ -99,6 +105,82 @@ const initialData: SavedData = {
   records: [],
   bills: [],
 };
+
+function bytesToBase64(bytes: Uint8Array) {
+  let binary = "";
+  bytes.forEach((byte) => { binary += String.fromCharCode(byte); });
+  return window.btoa(binary);
+}
+
+function base64ToBytes(value: string) {
+  const binary = window.atob(value);
+  return Uint8Array.from(binary, (character) => character.charCodeAt(0));
+}
+
+async function hashHex(value: string) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function normalizeSyncCode(value: string) {
+  return value.toUpperCase().replace(/[^A-Z0-9]/g, "");
+}
+
+function displaySyncCode(value: string) {
+  const normalized = normalizeSyncCode(value).slice(0, 12);
+  return normalized.match(/.{1,4}/g)?.join("-") ?? normalized;
+}
+
+function createSyncCode() {
+  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  const random = crypto.getRandomValues(new Uint8Array(12));
+  return displaySyncCode(Array.from(random, (byte) => alphabet[byte % alphabet.length]).join(""));
+}
+
+async function deriveSyncSession(codeValue: string, password: string): Promise<SyncSession> {
+  const code = normalizeSyncCode(codeValue);
+  const encoder = new TextEncoder();
+  const accountId = await hashHex(`account:${code}`);
+  const authToken = await hashHex(`auth:${code}:${password}`);
+  const material = await crypto.subtle.importKey("raw", encoder.encode(password), "PBKDF2", false, ["deriveKey"]);
+  const encryptionKey = await crypto.subtle.deriveKey(
+    { name: "PBKDF2", hash: "SHA-256", salt: encoder.encode(`tantan:${accountId}`), iterations: 180000 },
+    material,
+    { name: "AES-GCM", length: 256 },
+    true,
+    ["encrypt", "decrypt"],
+  );
+  const exported = new Uint8Array(await crypto.subtle.exportKey("raw", encryptionKey));
+  return { code: displaySyncCode(code), accountId, authToken, encryptionKey: bytesToBase64(exported) };
+}
+
+async function encryptSyncData(data: SavedData, session: SyncSession) {
+  const key = await crypto.subtle.importKey("raw", base64ToBytes(session.encryptionKey), "AES-GCM", false, ["encrypt"]);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const encrypted = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(JSON.stringify(data)));
+  return `${bytesToBase64(iv)}.${bytesToBase64(new Uint8Array(encrypted))}`;
+}
+
+async function decryptSyncData(payload: string, session: SyncSession): Promise<SavedData> {
+  const [ivValue, encryptedValue] = payload.split(".");
+  if (!ivValue || !encryptedValue) throw new Error("云端数据格式无效");
+  const key = await crypto.subtle.importKey("raw", base64ToBytes(session.encryptionKey), "AES-GCM", false, ["decrypt"]);
+  const decrypted = await crypto.subtle.decrypt({ name: "AES-GCM", iv: base64ToBytes(ivValue) }, key, base64ToBytes(encryptedValue));
+  return JSON.parse(new TextDecoder().decode(decrypted)) as SavedData;
+}
+
+function mergeById<T extends { id: string }>(preferred: T[], fallback: T[]) {
+  const seen = new Set(preferred.map((value) => value.id));
+  return [...preferred, ...fallback.filter((value) => !seen.has(value.id))];
+}
+
+function mergeSavedData(local: SavedData, cloud: SavedData): SavedData {
+  return {
+    items: mergeById(local.items, cloud.items),
+    records: mergeById(local.records, cloud.records),
+    bills: mergeById(local.bills, cloud.bills),
+  };
+}
 
 function money(value: number) {
   return new Intl.NumberFormat("zh-CN", { style: "currency", currency: "CNY", minimumFractionDigits: 2 }).format(value);
@@ -318,6 +400,14 @@ export default function Home() {
   const [importMessage, setImportMessage] = useState("");
   const [importDate, setImportDate] = useState(today());
   const [importPreview, setImportPreview] = useState("");
+  const [syncSession, setSyncSession] = useState<SyncSession | null>(null);
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>("offline");
+  const [syncReady, setSyncReady] = useState(false);
+  const [syncCode, setSyncCode] = useState("");
+  const [syncPassword, setSyncPassword] = useState("");
+  const [syncMessage, setSyncMessage] = useState("");
+  const syncVersionRef = useRef(0);
+  const syncSessionRef = useRef<SyncSession | null>(null);
 
   useEffect(() => {
     const saved = window.localStorage.getItem(STORAGE_KEY);
@@ -353,6 +443,109 @@ export default function Home() {
   useEffect(() => {
     if (ready) window.localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
   }, [data, ready]);
+
+  async function syncRequest(session: SyncSession, action: "pull" | "push", payload?: string, baseVersion?: number) {
+    return fetch(SYNC_API_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action, accountId: session.accountId, authToken: session.authToken, payload, baseVersion }),
+    });
+  }
+
+  async function pushToCloud(snapshot: SavedData, session = syncSessionRef.current) {
+    if (!session) return;
+    setSyncStatus("saving");
+    try {
+      const payload = await encryptSyncData(snapshot, session);
+      const response = await syncRequest(session, "push", payload, syncVersionRef.current);
+      const result = await response.json() as { version?: number; payload?: string; error?: string };
+      if (response.status === 409 && result.payload && typeof result.version === "number") {
+        const cloud = await decryptSyncData(result.payload, session);
+        syncVersionRef.current = result.version;
+        setData(mergeSavedData(snapshot, cloud));
+        setSyncStatus("saving");
+        return;
+      }
+      if (!response.ok || typeof result.version !== "number") throw new Error(result.error || "保存失败");
+      syncVersionRef.current = result.version;
+      setSyncStatus("synced");
+      setSyncMessage("刚刚已同步");
+    } catch {
+      setSyncStatus("error");
+      setSyncMessage("暂时无法同步，数据已保存在本机");
+    }
+  }
+
+  async function connectSync(session: SyncSession, localData: SavedData, mergeLocal: boolean) {
+    setSyncStatus("connecting");
+    setSyncMessage("正在连接云端…");
+    const response = await syncRequest(session, "pull");
+    if (response.status === 404) {
+      syncVersionRef.current = 0;
+      syncSessionRef.current = session;
+      setSyncSession(session);
+      window.localStorage.setItem(SYNC_SESSION_KEY, JSON.stringify(session));
+      await pushToCloud(localData, session);
+      setSyncReady(true);
+      return;
+    }
+    const result = await response.json() as { payload?: string; version?: number; error?: string };
+    if (!response.ok || !result.payload || typeof result.version !== "number") throw new Error(result.error || "连接失败");
+    const cloudData = await decryptSyncData(result.payload, session);
+    const nextData = mergeLocal ? mergeSavedData(localData, cloudData) : cloudData;
+    syncVersionRef.current = result.version;
+    syncSessionRef.current = session;
+    setSyncSession(session);
+    window.localStorage.setItem(SYNC_SESSION_KEY, JSON.stringify(session));
+    setData(nextData);
+    setSyncReady(true);
+    setSyncStatus("synced");
+    setSyncMessage("云端数据已载入");
+    if (mergeLocal && JSON.stringify(nextData) !== JSON.stringify(cloudData)) await pushToCloud(nextData, session);
+  }
+
+  useEffect(() => {
+    if (!ready) return;
+    const savedSession = window.localStorage.getItem(SYNC_SESSION_KEY);
+    if (!savedSession) return;
+    try {
+      const session = JSON.parse(savedSession) as SyncSession;
+      connectSync(session, data, false).catch(() => {
+        setSyncStatus("error");
+        setSyncMessage("自动同步失败，请重新连接");
+        window.localStorage.removeItem(SYNC_SESSION_KEY);
+      });
+    } catch {
+      window.localStorage.removeItem(SYNC_SESSION_KEY);
+    }
+    // Only restore the stored session once after local data is ready.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready]);
+
+  useEffect(() => {
+    if (!ready || !syncReady || !syncSession) return;
+    const timer = window.setTimeout(() => { pushToCloud(data, syncSession); }, 900);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data, ready, syncReady, syncSession]);
+
+  useEffect(() => {
+    if (!syncReady || !syncSession) return;
+    const timer = window.setInterval(async () => {
+      try {
+        const response = await syncRequest(syncSession, "pull");
+        const result = await response.json() as { payload?: string; version?: number };
+        if (response.ok && result.payload && typeof result.version === "number" && result.version > syncVersionRef.current) {
+          const cloud = await decryptSyncData(result.payload, syncSession);
+          syncVersionRef.current = result.version;
+          setData(cloud);
+          setSyncStatus("synced");
+          setSyncMessage("已收到另一台设备的更新");
+        }
+      } catch { /* Keep the local copy and retry on the next interval. */ }
+    }, 30000);
+    return () => window.clearInterval(timer);
+  }, [syncReady, syncSession]);
 
   const activeItems = useMemo(() => data.items.filter((item) => item.status === "active"), [data.items]);
   const finishedItems = useMemo(() => data.items.filter((item) => item.status === "finished"), [data.items]);
@@ -471,7 +664,49 @@ export default function Home() {
       setBillRemainingBalance("");
       setBillBalanceDate(today());
     }
+    if (nextPanel === "sync") {
+      setSyncCode(syncSession?.code ?? createSyncCode());
+      setSyncPassword("");
+      setSyncMessage(syncSession ? "这台设备正在自动同步" : "同一组同步码和密码可在其他设备登录");
+    }
     setPanel(nextPanel);
+  }
+
+  async function submitSync(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const normalized = normalizeSyncCode(syncCode);
+    if (normalized.length < 8) {
+      setSyncMessage("同步码至少需要 8 位");
+      return;
+    }
+    if (syncPassword.length < 8) {
+      setSyncMessage("密码至少需要 8 位");
+      return;
+    }
+    setSyncStatus("connecting");
+    setSyncMessage("正在安全连接云端…");
+    try {
+      const session = await deriveSyncSession(syncCode, syncPassword);
+      await connectSync(session, data, true);
+      setSyncCode(session.code);
+      setSyncPassword("");
+      setPanel(null);
+    } catch (error) {
+      setSyncStatus("error");
+      setSyncMessage(error instanceof Error && error.message.includes("decrypt") ? "密码不正确，请重新输入" : error instanceof Error ? error.message : "连接失败，请稍后再试");
+    }
+  }
+
+  function disconnectSync() {
+    if (!window.confirm("确定让这台设备停止同步吗？本机已有数据会保留。")) return;
+    window.localStorage.removeItem(SYNC_SESSION_KEY);
+    syncSessionRef.current = null;
+    syncVersionRef.current = 0;
+    setSyncSession(null);
+    setSyncReady(false);
+    setSyncStatus("offline");
+    setSyncMessage("这台设备已停止同步");
+    setPanel(null);
   }
 
   async function readOrderScreenshot(file?: File) {
@@ -802,6 +1037,10 @@ export default function Home() {
             <p>{view === "today" ? "今天也算得明白" : view === "items" ? "还在慢慢使用" : "每一笔都有去处"}</p>
             <h1>{view === "today" ? "日常" : view === "items" ? "置物间" : "生活簿"}</h1>
           </div>
+          <button className={`sync-pill ${syncStatus}`} type="button" onClick={() => openPanel("sync")}>
+            <span>{syncStatus === "synced" ? "✓" : syncStatus === "saving" || syncStatus === "connecting" ? "↻" : "⌁"}</span>
+            <b>{syncStatus === "synced" ? "已同步" : syncStatus === "saving" ? "同步中" : syncStatus === "connecting" ? "连接中" : syncStatus === "error" ? "同步异常" : "开启同步"}</b>
+          </button>
         </header>
 
         <div className="view-frame" key={view}>
@@ -1021,7 +1260,7 @@ export default function Home() {
         <div className="modal-backdrop" role="presentation" onMouseDown={() => setPanel(null)}>
           <section className="form-panel" role="dialog" aria-modal="true" aria-labelledby="panel-title" onMouseDown={(event) => event.stopPropagation()}>
             <div className="form-header">
-              <div><p>{panel === "item" ? "收进置物间" : panel === "record" ? (editingRecordId ? "调整已有记录" : "一次选好") : panel === "import" ? "从订单里识别" : editingBillId ? "补充账单信息" : "按实际方式计算"}</p><h2 id="panel-title">{panel === "item" ? "添一件" : panel === "record" ? (editingRecordId ? "编辑记录" : "多选记录") : panel === "import" ? "导入订单截图" : editingBillId ? "编辑居家账单" : "添一项居家账单"}</h2></div>
+              <div><p>{panel === "item" ? "收进置物间" : panel === "record" ? (editingRecordId ? "调整已有记录" : "一次选好") : panel === "import" ? "从订单里识别" : panel === "sync" ? "在不同设备继续使用" : editingBillId ? "补充账单信息" : "按实际方式计算"}</p><h2 id="panel-title">{panel === "item" ? "添一件" : panel === "record" ? (editingRecordId ? "编辑记录" : "多选记录") : panel === "import" ? "导入订单截图" : panel === "sync" ? "云端同步" : editingBillId ? "编辑居家账单" : "添一项居家账单"}</h2></div>
               <button type="button" onClick={() => setPanel(null)} aria-label="关闭">×</button>
             </div>
 
@@ -1106,6 +1345,31 @@ export default function Home() {
                     </div>
                     <label><span>支付日期</span><input type="date" value={importDate} onChange={(event) => setImportDate(event.target.value)} required /></label>
                     <button className="submit-button" type="submit" disabled={importDrafts.length === 0}>确认添加 {importDrafts.length} 件商品</button>
+                  </>
+                )}
+              </form>
+            )}
+
+            {panel === "sync" && (
+              <form className="sync-form" onSubmit={submitSync}>
+                {syncSession ? (
+                  <>
+                    <div className="sync-connected">
+                      <span>✓</span>
+                      <div><b>这台设备正在自动同步</b><small>{syncMessage || "每次修改都会保存到云端"}</small></div>
+                    </div>
+                    <label><span>你的同步码</span><div className="sync-code-display"><b>{syncSession.code}</b><button type="button" onClick={() => navigator.clipboard?.writeText(syncSession.code)}>复制</button></div></label>
+                    <div className="form-tip"><b>在另一台设备使用</b><span>打开网站，点击“开启同步”，输入这组同步码和原来的密码。</span></div>
+                    <button className="secondary-danger" type="button" onClick={disconnectSync}>让这台设备停止同步</button>
+                  </>
+                ) : (
+                  <>
+                    <div className="form-tip"><b>现有记录不会丢失</b><span>第一次连接会把当前设备的数据安全上传；之后在其他设备输入相同信息即可继续使用。</span></div>
+                    <label><span>同步码</span><div className="sync-code-input"><input value={syncCode} onChange={(event) => setSyncCode(displaySyncCode(event.target.value))} autoCapitalize="characters" autoComplete="username" placeholder="例如：ABCD-EFGH-JKLM" required /><button type="button" onClick={() => setSyncCode(createSyncCode())}>换一个</button></div></label>
+                    <label><span>密码</span><input type="password" value={syncPassword} onChange={(event) => setSyncPassword(event.target.value)} autoComplete="current-password" minLength={8} placeholder="至少 8 位，请妥善记住" required /></label>
+                    <div className={`sync-message ${syncStatus === "error" ? "error" : ""}`} role="status">{syncMessage}</div>
+                    <button className="submit-button" type="submit" disabled={syncStatus === "connecting"}>{syncStatus === "connecting" ? "正在连接…" : "开始同步"}</button>
+                    <small className="sync-privacy">密码只用于生成设备密钥，云端保存的是加密后的数据；密码遗失后无法找回。</small>
                   </>
                 )}
               </form>
