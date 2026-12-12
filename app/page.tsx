@@ -86,7 +86,52 @@ function money(value: number) {
 }
 
 function today() {
-  return new Date().toISOString().slice(0, 10);
+  const value = new Date();
+  const year = value.getFullYear();
+  const month = String(value.getMonth() + 1).padStart(2, "0");
+  const day = String(value.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function nowTimestamp() {
+  return new Date().toISOString();
+}
+
+function dateKey(value: string | Date) {
+  if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return typeof value === "string" ? value.slice(0, 10) : "";
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function dateFromKey(value: string) {
+  return new Date(`${value}T12:00:00`);
+}
+
+function shiftDate(value: string, days: number) {
+  const date = dateFromKey(value);
+  date.setDate(date.getDate() + days);
+  return dateKey(date);
+}
+
+function shortMoney(value: number) {
+  return `¥${value.toFixed(2).replace(/\.00$/, "")}`;
+}
+
+function recordDay(value: string) {
+  const date = new Date(value.includes("T") ? value : `${value}T12:00:00`);
+  if (Number.isNaN(date.getTime())) return value;
+  return new Intl.DateTimeFormat("zh-CN", { month: "long", day: "numeric" }).format(date);
+}
+
+function recordTime(value: string) {
+  if (!value.includes("T")) return "此前记录";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return new Intl.DateTimeFormat("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false }).format(date);
 }
 
 function categoryClass(category: ItemCategory) {
@@ -103,12 +148,19 @@ export default function Home() {
   const [itemName, setItemName] = useState("");
   const [itemAmount, setItemAmount] = useState("");
   const [itemCategory, setItemCategory] = useState<ItemCategory>("食材");
+  const [itemDate, setItemDate] = useState(today());
   const [recordTitle, setRecordTitle] = useState("今天这顿");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [finishIds, setFinishIds] = useState<string[]>([]);
   const [billName, setBillName] = useState("");
   const [billAmount, setBillAmount] = useState("");
   const [billDays, setBillDays] = useState("30");
+  const [billDate, setBillDate] = useState(today());
+  const [calendarMonth, setCalendarMonth] = useState(() => {
+    const date = new Date();
+    return new Date(date.getFullYear(), date.getMonth(), 1);
+  });
+  const [selectedDate, setSelectedDate] = useState(today());
 
   useEffect(() => {
     const saved = window.localStorage.getItem(STORAGE_KEY);
@@ -139,6 +191,45 @@ export default function Home() {
   const settledValue = finishedItems.reduce((sum, item) => sum + item.amount, 0);
   const dailyBills = data.bills.reduce((sum, bill) => sum + bill.amount / bill.days, 0);
 
+  const calendarTotals = useMemo(() => {
+    const totals: Record<string, { allocated: number; paid: number; pending: number }> = {};
+    const ensure = (key: string) => totals[key] ?? (totals[key] = { allocated: 0, paid: 0, pending: 0 });
+
+    data.items.forEach((item) => { ensure(dateKey(item.createdAt)).paid += item.amount; });
+
+    data.records.forEach((record) => {
+      const day = ensure(dateKey(record.date));
+      record.itemIds.forEach((id) => {
+        const item = data.items.find((value) => value.id === id);
+        if (!item) return;
+        if (item.status === "finished") day.allocated += item.amount / Math.max(1, item.useCount);
+        else day.pending += 1;
+      });
+    });
+
+    data.bills.forEach((bill) => {
+      const start = dateKey(bill.date);
+      ensure(start).paid += bill.amount;
+      for (let index = 0; index < bill.days; index += 1) {
+        ensure(shiftDate(start, index)).allocated += bill.amount / bill.days;
+      }
+    });
+
+    return totals;
+  }, [data]);
+
+  const calendarCells = useMemo(() => {
+    const first = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth(), 1);
+    const leading = (first.getDay() + 6) % 7;
+    const days = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() + 1, 0).getDate();
+    return [...Array.from({ length: leading }, () => null), ...Array.from({ length: days }, (_, index) => dateKey(new Date(calendarMonth.getFullYear(), calendarMonth.getMonth(), index + 1)))];
+  }, [calendarMonth]);
+
+  const selectedTotals = calendarTotals[selectedDate] ?? { allocated: 0, paid: 0, pending: 0 };
+  const selectedRecords = data.records.filter((record) => dateKey(record.date) === selectedDate);
+  const selectedPurchases = data.items.filter((item) => dateKey(item.createdAt) === selectedDate);
+  const selectedBills = data.bills.filter((bill) => dateKey(bill.date) === selectedDate);
+
   function openPanel(nextPanel: Exclude<Panel, null>) {
     if (nextPanel === "record") {
       setSelectedIds([]);
@@ -159,12 +250,13 @@ export default function Home() {
       category: itemCategory,
       useCount: 0,
       status: "active",
-      createdAt: today(),
+      createdAt: itemDate,
     };
     setData((current) => ({ ...current, items: [next, ...current.items] }));
     setItemName("");
     setItemAmount("");
     setItemCategory("食材");
+    setItemDate(today());
     setPanel(null);
     setView("items");
   }
@@ -181,7 +273,7 @@ export default function Home() {
   function saveRecord(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (selectedIds.length === 0) return;
-    const recordDate = today();
+    const recordDate = nowTimestamp();
     setData((current) => ({
       ...current,
       items: current.items.map((item) => selectedIds.includes(item.id)
@@ -202,7 +294,7 @@ export default function Home() {
     setData((current) => ({
       ...current,
       items: current.items.map((item) => item.id === id ? { ...item, useCount: item.useCount + 1 } : item),
-      records: [{ id: `record-${Date.now()}`, title: "单独使用", itemIds: [id], date: today() }, ...current.records],
+      records: [{ id: `record-${Date.now()}`, title: "快速记录", itemIds: [id], date: nowTimestamp() }, ...current.records],
     }));
   }
 
@@ -222,11 +314,12 @@ export default function Home() {
     if (!billName.trim() || amount <= 0 || !days) return;
     setData((current) => ({
       ...current,
-      bills: [{ id: `bill-${Date.now()}`, name: billName.trim(), amount, days, date: today() }, ...current.bills],
+      bills: [{ id: `bill-${Date.now()}`, name: billName.trim(), amount, days, date: billDate }, ...current.bills],
     }));
     setBillName("");
     setBillAmount("");
     setBillDays("30");
+    setBillDate(today());
     setPanel(null);
     setView("ledger");
     setLedgerTab("bills");
@@ -239,6 +332,14 @@ export default function Home() {
   function navigate(nextView: View) {
     setView(nextView);
     window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  function moveCalendarMonth(offset: number) {
+    const next = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() + offset, 1);
+    setCalendarMonth(next);
+    const current = new Date();
+    const isCurrentMonth = next.getFullYear() === current.getFullYear() && next.getMonth() === current.getMonth();
+    setSelectedDate(isCurrentMonth ? today() : dateKey(next));
   }
 
   return (
@@ -290,35 +391,21 @@ export default function Home() {
                 <article><span>居家日常</span><strong>{money(dailyBills)}</strong><small>平均每天</small></article>
               </section>
 
-              <section className="split-grid">
-                <article className="surface-card now-card">
-                  <div className="card-heading">
-                    <div><span>近期添置</span><h3>置物小览</h3></div>
-                    <button type="button" onClick={() => navigate("items")}>查看全部</button>
-                  </div>
-                  <div className="compact-list">
-                    {activeItems.slice(0, 4).map((item) => (
-                      <div key={item.id}>
-                        <span className={`item-glyph ${categoryClass(item.category)}`}>{item.name.slice(0, 1)}</span>
-                        <p><b>{item.name}</b><small>{item.spec ? `${item.spec} · ` : ""}已用 {item.useCount} 次</small></p>
-                        <button type="button" onClick={() => quickUse(item.id)}>＋1 次</button>
-                      </div>
-                    ))}
-                  </div>
-                </article>
-
-                <article className="surface-card recent-card">
-                  <div className="card-heading"><div><span>日常留痕</span><h3>生活片段</h3></div></div>
-                  <div className="mini-timeline">
-                    {data.records.slice(0, 3).map((record) => (
-                      <div key={record.id}>
-                        <i />
-                        <p><b>{record.title}</b><small>{record.itemIds.map((id) => itemById(id)?.name).filter(Boolean).join("、")}</small></p>
-                        <time>{record.date.slice(5).replace("-", ".")}</time>
-                      </div>
-                    ))}
-                  </div>
-                </article>
+              <section className="surface-card usage-card">
+                <div className="card-heading">
+                  <div><span>每次使用都会留在这里</span><h3>最近使用</h3></div>
+                  <button type="button" onClick={() => { setLedgerTab("records"); navigate("ledger"); }}>查看全部</button>
+                </div>
+                <div className="usage-list">
+                  {data.records.slice(0, 6).map((record) => (
+                    <article key={record.id}>
+                      <time><b>{recordDay(record.date)}</b><span>{recordTime(record.date)}</span></time>
+                      <div><h4>{record.title}</h4><p>{record.itemIds.map((id) => itemById(id)?.name).filter(Boolean).join("、") || "物品已移除"}</p></div>
+                      <span>{record.itemIds.length} 样</span>
+                    </article>
+                  ))}
+                  {data.records.length === 0 && <div className="usage-empty">还没有使用记录</div>}
+                </div>
               </section>
             </div>
           )}
@@ -360,20 +447,64 @@ export default function Home() {
               </section>
 
               <div className="segmented" role="tablist" aria-label="生活簿分类">
-                <button className={ledgerTab === "records" ? "active" : ""} role="tab" type="button" onClick={() => setLedgerTab("records")}>生活片段</button>
+                <button className={ledgerTab === "records" ? "active" : ""} role="tab" type="button" onClick={() => setLedgerTab("records")}>月历</button>
                 <button className={ledgerTab === "settled" ? "active" : ""} role="tab" type="button" onClick={() => setLedgerTab("settled")}>已归档</button>
                 <button className={ledgerTab === "bills" ? "active" : ""} role="tab" type="button" onClick={() => setLedgerTab("bills")}>居家账单</button>
               </div>
 
               {ledgerTab === "records" && (
-                <section className="ledger-list">
-                  {data.records.map((record) => (
-                    <article key={record.id}>
-                      <time>{record.date.slice(5).replace("-", "月")}日</time>
-                      <div><h3>{record.title}</h3><p>{record.itemIds.map((id) => itemById(id)?.name).filter(Boolean).join("、") || "物品已移除"}</p></div>
-                      <span>{record.itemIds.length} 样</span>
-                    </article>
-                  ))}
+                <section className="calendar-panel">
+                  <div className="calendar-head">
+                    <button type="button" onClick={() => moveCalendarMonth(-1)} aria-label="上个月">‹</button>
+                    <div><span>生活月历</span><h2>{calendarMonth.getFullYear()}年 {calendarMonth.getMonth() + 1}月</h2></div>
+                    <button type="button" onClick={() => moveCalendarMonth(1)} aria-label="下个月">›</button>
+                  </div>
+
+                  <div className="calendar-weekdays" aria-hidden="true">
+                    {['一', '二', '三', '四', '五', '六', '日'].map((day) => <span key={day}>{day}</span>)}
+                  </div>
+                  <div className="calendar-grid">
+                    {calendarCells.map((key, index) => key ? (
+                      <button className={`${selectedDate === key ? "selected" : ""} ${key === today() ? "today" : ""}`} type="button" key={key} onClick={() => setSelectedDate(key)}>
+                        <b>{Number(key.slice(-2))}</b>
+                        {(calendarTotals[key]?.allocated ?? 0) > 0 && <span className="calendar-allocated">分 {shortMoney(calendarTotals[key].allocated)}</span>}
+                        {(calendarTotals[key]?.paid ?? 0) > 0 && <span className="calendar-paid">付 {shortMoney(calendarTotals[key].paid)}</span>}
+                        {(calendarTotals[key]?.pending ?? 0) > 0 && <small>{calendarTotals[key].pending} 笔待结算</small>}
+                      </button>
+                    ) : <i key={`blank-${index}`} />)}
+                  </div>
+
+                  <div className="calendar-legend"><span><i />当天分摊</span><span><i />实际支付</span></div>
+
+                  <div className="day-detail">
+                    <div className="day-detail-head">
+                      <div><span>{selectedDate.replaceAll('-', '.')}</span><h3>当日明细</h3></div>
+                      <div className="day-totals"><span>分摊<strong>{money(selectedTotals.allocated)}</strong></span><span>支付<strong>{money(selectedTotals.paid)}</strong></span></div>
+                    </div>
+
+                    <div className="day-detail-grid">
+                      <div>
+                        <h4>当天分摊</h4>
+                        {selectedRecords.map((record) => {
+                          const settledParts = record.itemIds.map((id) => itemById(id)).filter((item): item is StockItem => Boolean(item));
+                          const allocated = settledParts.reduce((sum, item) => sum + (item.status === "finished" ? item.amount / Math.max(1, item.useCount) : 0), 0);
+                          const pending = settledParts.some((item) => item.status !== "finished");
+                          return <article key={record.id}><div><b>{record.title}</b><small>{recordTime(record.date)} · {settledParts.map((item) => item.name).join('、')}</small></div><strong>{pending && allocated === 0 ? "待结算" : money(allocated)}</strong></article>;
+                        })}
+                        {data.bills.filter((bill) => selectedDate >= dateKey(bill.date) && selectedDate <= shiftDate(dateKey(bill.date), bill.days - 1)).map((bill) => (
+                          <article key={`share-${bill.id}`}><div><b>{bill.name}</b><small>居家账单 · 第 {Math.round((dateFromKey(selectedDate).getTime() - dateFromKey(dateKey(bill.date)).getTime()) / 86400000) + 1} 天</small></div><strong>{money(bill.amount / bill.days)}</strong></article>
+                        ))}
+                        {selectedRecords.length === 0 && data.bills.filter((bill) => selectedDate >= dateKey(bill.date) && selectedDate <= shiftDate(dateKey(bill.date), bill.days - 1)).length === 0 && <p>当天没有分摊记录</p>}
+                      </div>
+
+                      <div>
+                        <h4>实际支付</h4>
+                        {selectedPurchases.map((item) => <article key={item.id}><div><b>{item.name}</b><small>{item.category}</small></div><strong>{money(item.amount)}</strong></article>)}
+                        {selectedBills.map((bill) => <article key={bill.id}><div><b>{bill.name}</b><small>{bill.days} 天账期</small></div><strong>{money(bill.amount)}</strong></article>)}
+                        {selectedPurchases.length === 0 && selectedBills.length === 0 && <p>当天没有实际支付</p>}
+                      </div>
+                    </div>
+                  </div>
                 </section>
               )}
 
@@ -431,6 +562,7 @@ export default function Home() {
                   <label><span>买了多少钱</span><div className="input-with-unit"><i>¥</i><input type="number" inputMode="decimal" min="0.01" step="0.01" value={itemAmount} onChange={(event) => setItemAmount(event.target.value)} placeholder="0.00" required /></div></label>
                   <label><span>放在哪一类</span><select value={itemCategory} onChange={(event) => setItemCategory(event.target.value as ItemCategory)}><option>食材</option><option>日用</option><option>其他</option></select></label>
                 </div>
+                <label><span>支付日期</span><input type="date" value={itemDate} onChange={(event) => setItemDate(event.target.value)} required /></label>
                 <button className="submit-button" type="submit">收进置物间</button>
               </form>
             )}
@@ -466,6 +598,7 @@ export default function Home() {
                   <label><span>一共多少钱</span><div className="input-with-unit"><i>¥</i><input type="number" inputMode="decimal" min="0.01" step="0.01" value={billAmount} onChange={(event) => setBillAmount(event.target.value)} placeholder="0.00" required /></div></label>
                   <label><span>这一期多少天</span><div className="input-with-unit right-unit"><input type="number" inputMode="numeric" min="1" step="1" value={billDays} onChange={(event) => setBillDays(event.target.value)} required /><i>天</i></div></label>
                 </div>
+                <label><span>账期开始日期</span><input type="date" value={billDate} onChange={(event) => setBillDate(event.target.value)} required /></label>
                 <div className="bill-preview"><span>平均每天</span><strong>{Number(billAmount) > 0 && Number(billDays) > 0 ? money(Number(billAmount) / Number(billDays)) : "¥0.00"}</strong></div>
                 <button className="submit-button" type="submit">保存这张账单</button>
               </form>
