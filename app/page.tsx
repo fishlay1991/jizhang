@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { orderRegions, readProduct, knownName } from "./order-ocr.mjs";
 
 type ItemCategory = "食材" | "日用" | "其他";
 type ItemStatus = "active" | "finished";
@@ -20,12 +21,14 @@ type StockItem = {
   source?: string;
   useCount: number;
   totalUses?: number;
+  unit?: string;
+  exhausted?: boolean;
   status: ItemStatus;
   createdAt: string;
   finishedAt?: string;
 };
 
-type UseRecord = { id: string; title: string; itemIds: string[]; date: string };
+type UseRecord = { id: string; title: string; quantities?: Record<string, number>; itemIds: string[]; date: string };
 type UtilityBill = {
   id: string;
   name: string;
@@ -40,7 +43,7 @@ type UtilityBill = {
   balanceDate?: string;
 };
 type SavedData = { items: StockItem[]; records: UseRecord[]; bills: UtilityBill[] };
-type ImportCandidate = { id: string; name: string; amount: string; spec: string; quantity: string; totalUses: string; category: ItemCategory };
+type ImportCandidate = { id: string; name: string; amount: string; spec: string; quantity: string; totalUses: string; unit?: string; category: ItemCategory };
 type SyncSession = { code: string; accountId: string; authToken: string; encryptionKey: string };
 type SyncStatus = "offline" | "connecting" | "synced" | "saving" | "error";
 
@@ -49,62 +52,7 @@ const SYNC_SESSION_KEY = "tantan-sync-session-v1";
 const SYNC_API_URL = typeof window !== "undefined" && window.location.hostname === "fishlay1991.github.io"
   ? "https://tantan-expense-splitter-1211.peppy-thyme-3004.chatgpt.site/api/sync"
   : "/api/sync";
-const ORDER_SEED_KEY = "tantan-order-seed-20261211";
-const CLEANUP_KEY = "tantan-remove-unrequested-demo-20261212";
-const UNREQUESTED_DEMO_NAMES = new Set(["娃娃菜", "鸡蛋", "洗衣液"]);
-
-const sampleOrderItems: StockItem[] = [
-  {
-    id: "order-20261211-meat-buns",
-    name: "鲜汁大肉包（8只）",
-    amount: 9.9,
-    category: "食材",
-    spec: "640g · 1袋",
-    source: "线上订单",
-    useCount: 0,
-    status: "active",
-    createdAt: "2026-12-11",
-  },
-  {
-    id: "order-20261211-grain-buns",
-    name: "多多五谷丰登馒头",
-    amount: 12.9,
-    category: "食材",
-    spec: "200g · 1份",
-    source: "线上订单",
-    useCount: 0,
-    status: "active",
-    createdAt: "2026-12-11",
-  },
-  {
-    id: "order-20261211-hotpot-vegetables",
-    name: "麻辣烫涮菜组合",
-    amount: 3.55,
-    category: "食材",
-    spec: "400g · 1份",
-    source: "线上订单",
-    useCount: 0,
-    status: "active",
-    createdAt: "2026-12-11",
-  },
-  {
-    id: "order-20261211-luncheon-meat",
-    name: "Smithfield 午餐肉肠",
-    amount: 8.34,
-    category: "食材",
-    spec: "250g · 1盒",
-    source: "线上订单",
-    useCount: 0,
-    status: "active",
-    createdAt: "2026-12-11",
-  },
-];
-
-const initialData: SavedData = {
-  items: sampleOrderItems,
-  records: [],
-  bills: [],
-};
+const initialData: SavedData = {items:[], records:[], bills:[]};
 
 function bytesToBase64(bytes: Uint8Array) {
   let binary = "";
@@ -169,17 +117,77 @@ async function decryptSyncData(payload: string, session: SyncSession): Promise<S
   return JSON.parse(new TextDecoder().decode(decrypted)) as SavedData;
 }
 
-function mergeById<T extends { id: string }>(preferred: T[], fallback: T[]) {
-  const seen = new Set(preferred.map((value) => value.id));
-  return [...preferred, ...fallback.filter((value) => !seen.has(value.id))];
+function units(record: UseRecord, id: string) {
+  return record.quantities?.[id] ?? 1;
 }
 
-function mergeSavedData(local: SavedData, cloud: SavedData): SavedData {
-  return {
-    items: mergeById(local.items, cloud.items),
-    records: mergeById(local.records, cloud.records),
-    bills: mergeById(local.bills, cloud.bills),
-  };
+function recount(book: SavedData): SavedData {
+  const counts = new Map<string, number>();
+  for (const record of book.records) for (const id of record.itemIds) {
+    const n = units(record,id);
+    if (!Number.isSafeInteger(n) || n < 1 || !book.items.some(item => item.id === id)) throw new Error("记录与库存不一致，请核对两台设备");
+    counts.set(id, (counts.get(id) ?? 0) + n);
+  }
+  const items = book.items.map((item): StockItem => {
+    const useCount = counts.get(item.id) ?? 0;
+    if (item.totalUses && useCount > item.totalUses) throw new Error(item.name + " 超出剩余数量，请核对记录");
+    if (item.totalUses && useCount === item.totalUses)
+      return {...item,useCount,status:"finished",exhausted:true};
+    if (item.exhausted || !useCount && item.status === "finished" && item.useCount > 0)
+      return {...item,useCount,status:"active",exhausted:false,finishedAt:undefined};
+    return {...item,useCount};
+  });
+  return {...book,items};
+}
+
+function same(a: unknown,b: unknown) { return JSON.stringify(a) === JSON.stringify(b); }
+
+function mergeRows<T extends {id:string}>(local:T[],remote:T[],base:T[] = []) {
+  const rows:T[] = [];
+  for (const id of new Set([...local,...remote].map(r=>r.id))) {
+    const a = local.find(r=>r.id===id), b = remote.find(r=>r.id===id), old = base.find(r=>r.id===id);
+    if (!same(a,b) && !same(a,old) && !same(b,old)) throw new Error("两台设备修改了同一条记录，已暂停合并，请先导出备份");
+    const row = same(a,old) ? b : a;
+    if (row) rows.push(row);
+  }
+  return rows;
+}
+
+function mergeSavedData(a: SavedData,b: SavedData,base?: SavedData) {
+  const strip = (item:StockItem):StockItem => ({...item,useCount:0,status:item.exhausted?"active":item.status,exhausted:undefined});
+  const records = mergeRows(a.records,b.records,base?.records);
+  const items = mergeRows(a.items.map(strip),b.items.map(strip),base?.items.map(strip));
+  return recount({items,records,bills:mergeRows(a.bills,b.bills,base?.bills)});
+}
+
+// Allocate differences of rounded cumulative amounts so the final cent balances.
+function portion(amount:number,total:number,start:number,count=1) {
+  const cents = Math.round(amount*100);
+  return (Math.round(cents*(start+count)/total)-Math.round(cents*start/total))/100;
+}
+
+function recordCosts(book:SavedData) {
+  const used = new Map<string,number>();
+  const costs = new Map<string,{amount:number;pending:number}>();
+  for (const r of [...book.records].sort((a,b)=>Date.parse(a.date)-Date.parse(b.date)||a.id.localeCompare(b.id))) {
+    let amount=0, pending=0;
+    for (const id of r.itemIds) {
+      const item=book.items.find(i=>i.id===id);
+      if (!item) continue;
+      const total=item.totalUses || (item.status==="finished" ? item.useCount : 0);
+      const start=used.get(id) ?? 0, count=units(r,id);
+      if (total) amount+=portion(item.amount,total,start,count);
+      else pending++;
+      used.set(id,start+count);
+    }
+    costs.set(r.id,{amount,pending});
+  }
+  return costs;
+}
+
+function billCost(bill:UtilityBill,day:string) {
+  if (!billCoversDate(bill,day)) return 0;
+  return portion(billAllocatedTotal(bill) ?? 0,inclusiveDays(billStart(bill),billEnd(bill)),inclusiveDays(billStart(bill),day)-1);
 }
 
 function money(value: number) {
@@ -339,7 +347,7 @@ function parseOrderScreenshot(text: string) {
         candidates.push({
           id: `import-${Date.now()}-${candidates.length}`,
           name: rawName,
-          amount: paidMatch[1],
+          amount: paidMatch[1].includes(".") ? paidMatch[1] : "",
           spec: inlineSpec,
           quantity: "1",
           totalUses: "",
@@ -364,7 +372,39 @@ export default function Home() {
   const [view, setView] = useState<View>("today");
   const [ledgerTab, setLedgerTab] = useState<LedgerTab>("records");
   const [panel, setPanel] = useState<Panel>(null);
+  const stage = useRef<HTMLElement>(null);
+  const sheet = useRef<HTMLDivElement>(null);
+  useEffect(()=>{ stage.current?.scrollTo(0,0); },[view]);
+  useEffect(()=>{
+    const viewport=window.visualViewport;
+    if(!panel || !viewport) return;
+    const resize=()=>{
+      const el=sheet.current;
+      if(!el || viewport.scale!==1) return;
+      el.style.setProperty("--visible-height",viewport.height+"px");
+      el.style.setProperty("--visible-top",viewport.offsetTop+"px");
+      if(el.contains(document.activeElement) && document.activeElement?.matches("input,textarea,select"))
+        document.activeElement.scrollIntoView({block:"nearest"});
+    };
+    resize();
+    viewport.addEventListener("resize",resize);
+    viewport.addEventListener("scroll",resize);
+    return ()=>{
+      viewport.removeEventListener("resize",resize);
+      viewport.removeEventListener("scroll",resize);
+    };
+  },[panel]);
 
+  const [unit,setUnit] = useState("次");
+  const [amounts,setAmounts] = useState<Record<string,number>>({});
+  const [draft,setDraft] = useState<Record<string,number>>({});
+  const [day,setDay] = useState(today);
+  useEffect(()=>{
+    const tick=()=>setDay(today());
+    const timer=setInterval(tick,30000);
+    window.addEventListener("focus",tick);
+    return ()=>{clearInterval(timer); window.removeEventListener("focus",tick);};
+  },[]);
   const [itemName, setItemName] = useState("");
   const [itemAmount, setItemAmount] = useState("");
   const [itemCategory, setItemCategory] = useState<ItemCategory>("食材");
@@ -402,150 +442,149 @@ export default function Home() {
   const [importPreview, setImportPreview] = useState("");
   const [syncSession, setSyncSession] = useState<SyncSession | null>(null);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>("offline");
-  const [syncReady, setSyncReady] = useState(false);
+  const [filePassword,setFilePassword]=useState('');
   const [syncCode, setSyncCode] = useState("");
   const [syncPassword, setSyncPassword] = useState("");
   const [syncMessage, setSyncMessage] = useState("");
-  const syncVersionRef = useRef(0);
-  const syncSessionRef = useRef<SyncSession | null>(null);
+  const syncing=useRef(false);
+  const syncSessionRef=useRef<SyncSession|null>(null);
+  const latest=useRef(data);
+  const baselineKey=(session:SyncSession)=>SYNC_SESSION_KEY+"-base-"+session.accountId;
 
-  useEffect(() => {
-    const saved = window.localStorage.getItem(STORAGE_KEY);
-    if (saved) {
-      try {
-        const parsed = JSON.parse(saved) as SavedData;
-        let nextData = parsed;
-        if (!window.localStorage.getItem(CLEANUP_KEY)) {
-          const removedIds = new Set(parsed.items.filter((item) => UNREQUESTED_DEMO_NAMES.has(item.name.trim())).map((item) => item.id));
-          nextData = {
-            items: parsed.items.filter((item) => !removedIds.has(item.id)),
-            records: parsed.records
-              .map((record) => ({ ...record, itemIds: record.itemIds.filter((id) => !removedIds.has(id)) }))
-              .filter((record) => record.itemIds.length > 0),
-            bills: [],
-          };
-          window.localStorage.setItem(CLEANUP_KEY, "1");
-        }
-        const seeded = window.localStorage.getItem(ORDER_SEED_KEY);
-        if (!seeded) {
-          const existingIds = new Set(nextData.items.map((item) => item.id));
-          const additions = sampleOrderItems.filter((item) => !existingIds.has(item.id));
-          setData({ ...nextData, items: [...additions, ...nextData.items] });
-        } else {
-          setData(nextData);
-        }
-      } catch { setData(initialData); }
-    }
-    window.localStorage.setItem(ORDER_SEED_KEY, "1");
-    setReady(true);
-  }, []);
-
-  useEffect(() => {
-    if (ready) window.localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-  }, [data, ready]);
-
-  async function syncRequest(session: SyncSession, action: "pull" | "push", payload?: string, baseVersion?: number) {
-    return fetch(SYNC_API_URL, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action, accountId: session.accountId, authToken: session.authToken, payload, baseVersion }),
-    });
-  }
-
-  async function pushToCloud(snapshot: SavedData, session = syncSessionRef.current) {
-    if (!session) return;
-    setSyncStatus("saving");
+  useEffect(()=>{
     try {
-      const payload = await encryptSyncData(snapshot, session);
-      const response = await syncRequest(session, "push", payload, syncVersionRef.current);
-      const result = await response.json() as { version?: number; payload?: string; error?: string };
-      if (response.status === 409 && result.payload && typeof result.version === "number") {
-        const cloud = await decryptSyncData(result.payload, session);
-        syncVersionRef.current = result.version;
-        setData(mergeSavedData(snapshot, cloud));
-        setSyncStatus("saving");
-        return;
+      const raw=localStorage.getItem(STORAGE_KEY);
+      if(raw) {
+        const saved=JSON.parse(raw) as SavedData;
+        if(![saved.items,saved.records,saved.bills].every(Array.isArray)) throw Error();
+        setData(saved);
       }
-      if (!response.ok || typeof result.version !== "number") throw new Error(result.error || "保存失败");
-      syncVersionRef.current = result.version;
-      setSyncStatus("synced");
-      setSyncMessage("刚刚已同步");
-    } catch {
-      setSyncStatus("error");
-      setSyncMessage("暂时无法同步，数据已保存在本机");
-    }
-  }
+      const existing=localStorage.getItem(SYNC_SESSION_KEY);
+      if(existing) {
+        syncSessionRef.current=JSON.parse(existing);
+        setSyncSession(syncSessionRef.current);
+      }
+      setReady(true);
+    } catch {window.alert("本地账本无法读取，已停止自动写入。请勿清除浏览器数据。");}
+  },[]);
 
-  async function connectSync(session: SyncSession, localData: SavedData, mergeLocal: boolean) {
-    setSyncStatus("connecting");
-    setSyncMessage("正在连接云端…");
-    const response = await syncRequest(session, "pull");
-    if (response.status === 404) {
-      syncVersionRef.current = 0;
-      syncSessionRef.current = session;
-      setSyncSession(session);
-      window.localStorage.setItem(SYNC_SESSION_KEY, JSON.stringify(session));
-      await pushToCloud(localData, session);
-      setSyncReady(true);
-      return;
+  useEffect(()=>{
+    latest.current=data;
+    if(ready) {
+      const session=syncSessionRef.current;
+      if(session && localStorage.getItem(baselineKey(session))!==JSON.stringify(data)) setSyncStatus("saving");
+      try {localStorage.setItem(STORAGE_KEY,JSON.stringify(data));}
+      catch {setSyncStatus("error");setSyncMessage("设备存储已满，请立即导出账本");}
     }
-    const result = await response.json() as { payload?: string; version?: number; error?: string };
-    if (!response.ok || !result.payload || typeof result.version !== "number") throw new Error(result.error || "连接失败");
-    const cloudData = await decryptSyncData(result.payload, session);
-    const nextData = mergeLocal ? mergeSavedData(localData, cloudData) : cloudData;
-    syncVersionRef.current = result.version;
-    syncSessionRef.current = session;
-    setSyncSession(session);
-    window.localStorage.setItem(SYNC_SESSION_KEY, JSON.stringify(session));
-    setData(nextData);
-    setSyncReady(true);
-    setSyncStatus("synced");
-    setSyncMessage("云端数据已载入");
-    if (mergeLocal && JSON.stringify(nextData) !== JSON.stringify(cloudData)) await pushToCloud(nextData, session);
-  }
+  },[data,ready]);
 
-  useEffect(() => {
-    if (!ready) return;
-    const savedSession = window.localStorage.getItem(SYNC_SESSION_KEY);
-    if (!savedSession) return;
+  async function request(session:SyncSession,action:"pull"|"push",payload?:string,baseVersion?:number) {
+    const controller=new AbortController();
+    const timer=setTimeout(()=>controller.abort(),15000);
     try {
-      const session = JSON.parse(savedSession) as SyncSession;
-      connectSync(session, data, false).catch(() => {
-        setSyncStatus("error");
-        setSyncMessage("自动同步失败，请重新连接");
-        window.localStorage.removeItem(SYNC_SESSION_KEY);
+      const response=await fetch(SYNC_API_URL,{
+        method:"POST",credentials:"omit",signal:controller.signal,
+        headers:{"Content-Type":"text/plain;charset=UTF-8"},
+        body:JSON.stringify({action,accountId:session.accountId,authToken:session.authToken,payload,baseVersion})
       });
-    } catch {
-      window.localStorage.removeItem(SYNC_SESSION_KEY);
-    }
-    // Only restore the stored session once after local data is ready.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready]);
+      if(response.status===401) throw Error("同步码或密码不正确");
+      if(response.status===409) throw Error("云端有新记录，稍后自动重试");
+      if(!response.headers.get("content-type")?.includes("application/json")) throw Error("云端访问受限，请换网络或使用加密文件");
+      const result=await response.json();
+      if(action==="pull" && response.status===404 && result.exists===false) return null;
+      if(!response.ok || !Number.isInteger(result.version)) throw Error("云端暂时不可用");
+      return result;
+    } finally {clearTimeout(timer);}
+  }
 
-  useEffect(() => {
-    if (!ready || !syncReady || !syncSession) return;
-    const timer = window.setTimeout(() => { pushToCloud(data, syncSession); }, 900);
-    return () => window.clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data, ready, syncReady, syncSession]);
+  async function synchronize(session:SyncSession,first=false) {
+    if(syncing.current || !ready) return;
+    syncing.current=true;
+    const local=latest.current;
+    const valid=()=>first || syncSessionRef.current===session;
+    try {
+      const key=baselineKey(session);
+      const base=JSON.parse(localStorage.getItem(key) || "null") as SavedData|null;
+      if(!base || !same(local,base)) setSyncStatus(first?"connecting":"saving");
+      const remote=await request(session,"pull");
+      if(!valid()) return;
+      if(!remote && base) throw Error("找不到原云端账本，已暂停同步");
+      const cloud=remote ? await decryptSyncData(remote.payload,session) : null;
+      if(!valid()) return;
+      if(latest.current!==local) throw Error("本机账目已变化，请重新同步");
+      const next=cloud ? (same(local,base) ? cloud : same(cloud,base) || same(local,cloud) ? local : mergeSavedData(local,cloud,base??undefined)) : local;
+      if(!same(next,cloud)) {
+        const encrypted=await encryptSyncData(next,session);
+        if(!valid()) return;
+        if(latest.current!==local) throw Error("本机账目已变化，请重新同步");
+        const result=await request(session,"push",encrypted,remote?.version ?? 0);
+        const check=await request(session,"pull");
+        if(check?.version!==result.version || check?.payload!==encrypted) throw Error("未确认上传结果，将再次核对");
+      }
+      if(!valid()) return;
+      if(latest.current!==local) {
+        if(same(next,local)) localStorage.setItem(key,JSON.stringify(next));
+        throw Error("本机账目已变化，请重新同步");
+      }
+      if(!same(next,local)) {
+        localStorage.setItem(STORAGE_KEY+"-before-sync",JSON.stringify(local));
+        localStorage.setItem(STORAGE_KEY,JSON.stringify(next));
+        setData(next);
+      }
+      localStorage.setItem(key,JSON.stringify(next));
+      if(first){
+        localStorage.setItem(SYNC_SESSION_KEY,JSON.stringify(session));
+        syncSessionRef.current=session;
+        setSyncSession(session);
+        setSyncPassword("");
+        setPanel(null);
+      }
+      setSyncStatus("synced");
+      setSyncMessage("上次核对 "+new Date().toLocaleTimeString("zh-CN"));
+    } catch(error) {
+      if(!valid()) return;
+      setSyncStatus("error");
+      setSyncMessage(error instanceof TypeError || error instanceof DOMException ? "未能连接云端，可切换网络或使用加密文件" : (error as Error).message);
+    } finally {syncing.current=false;}
+  }
 
-  useEffect(() => {
-    if (!syncReady || !syncSession) return;
-    const timer = window.setInterval(async () => {
-      try {
-        const response = await syncRequest(syncSession, "pull");
-        const result = await response.json() as { payload?: string; version?: number };
-        if (response.ok && result.payload && typeof result.version === "number" && result.version > syncVersionRef.current) {
-          const cloud = await decryptSyncData(result.payload, syncSession);
-          syncVersionRef.current = result.version;
-          setData(cloud);
-          setSyncStatus("synced");
-          setSyncMessage("已收到另一台设备的更新");
-        }
-      } catch { /* Keep the local copy and retry on the next interval. */ }
-    }, 30000);
-    return () => window.clearInterval(timer);
-  }, [syncReady, syncSession]);
+  useEffect(()=>{
+    if(!ready || !syncSession) return;
+    const retry=()=>{if(!document.hidden) void synchronize(syncSession);};
+    const timer=setTimeout(retry,650);
+    const interval=setInterval(retry,30000);
+    window.addEventListener("online",retry);
+    document.addEventListener("visibilitychange",retry);
+    return ()=>{
+      clearTimeout(timer); clearInterval(interval);
+      window.removeEventListener("online",retry);
+      document.removeEventListener("visibilitychange",retry);
+    };
+  },[ready,syncSession,data]);
+
+  async function transfer(file?:File) {
+    if(filePassword.length<8) return window.alert("文件密码至少 8 位");
+    try {
+      const bundle=file?JSON.parse(await file.text()):{code:createSyncCode()};
+      const session=await deriveSyncSession(bundle.code,filePassword);
+      if(file) {
+        const imported=await decryptSyncData(bundle.payload,session);
+        const merged=mergeSavedData(latest.current,imported);
+        if(!window.confirm("合并后共 "+merged.items.length+" 件物品、"+merged.records.length+" 条使用记录、"+merged.bills.length+" 笔账单。确认合并？")) return;
+        localStorage.setItem(STORAGE_KEY+"-before-import",JSON.stringify(latest.current));
+        setData(merged);
+        setPanel(null);
+      } else {
+        bundle.payload=await encryptSyncData(latest.current,session);
+        const link=document.createElement("a");
+        link.href=URL.createObjectURL(new Blob([JSON.stringify(bundle)],{type:"application/json"}));
+        link.download="摊摊-"+today()+".json";
+        link.click();
+        setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+      }
+      setFilePassword("");
+    } catch(error) {window.alert(error instanceof DOMException || error instanceof SyntaxError ? "请检查文件和文件密码" : (error as Error).message);}
+  }
 
   const activeItems = useMemo(() => data.items.filter((item) => item.status === "active"), [data.items]);
   const finishedItems = useMemo(() => data.items.filter((item) => item.status === "finished"), [data.items]);
@@ -566,7 +605,7 @@ export default function Home() {
     return Array.from(months).sort((a, b) => b.localeCompare(a));
   }, [data.records]);
   const recentRecords = useMemo(() => {
-    const currentDay = today();
+    const currentDay = day;
     const currentMonth = monthKey(currentDay);
     const weekDate = dateFromKey(currentDay);
     const weekStart = shiftDate(currentDay, -((weekDate.getDay() + 6) % 7));
@@ -575,7 +614,7 @@ export default function Home() {
     previousDate.setMonth(previousDate.getMonth() - 1);
     const previousMonth = monthKey(previousDate);
 
-    return data.records.filter((record) => {
+    return [...data.records].sort((a,b)=>Date.parse(b.date)-Date.parse(a.date)).filter((record) => {
       const recordDate = dateKey(record.date);
       const recordMonth = monthKey(record.date);
       if (recentRange === "today") return recordDate === currentDay;
@@ -584,10 +623,10 @@ export default function Home() {
       if (recentRange === "previous") return recordMonth === previousMonth;
       return recordMonth === recentMonth;
     });
-  }, [data.records, recentMonth, recentRange]);
-  const activeValue = activeItems.reduce((sum, item) => sum + item.amount, 0);
+  }, [data.records, recentMonth, recentRange, day]);
   const settledValue = finishedItems.reduce((sum, item) => sum + item.amount, 0);
-  const dailyBills = data.bills.reduce((sum, bill) => sum + (billDailyShare(bill) ?? 0), 0);
+  const dailyBills = data.bills.reduce((sum,bill)=>sum+billCost(bill,day),0);
+  const costs = useMemo(()=>recordCosts(data),[data]);
 
   const calendarTotals = useMemo(() => {
     const totals: Record<string, { allocated: number; paid: number; pending: number }> = {};
@@ -597,12 +636,9 @@ export default function Home() {
 
     data.records.forEach((record) => {
       const day = ensure(dateKey(record.date));
-      record.itemIds.forEach((id) => {
-        const item = data.items.find((value) => value.id === id);
-        if (!item) return;
-        if (itemShare(item) > 0) day.allocated += itemShare(item);
-        else day.pending += 1;
-      });
+      const cost=costs.get(record.id)!;
+      day.allocated+=cost.amount;
+      day.pending+=cost.pending;
     });
 
     data.bills.forEach((bill) => {
@@ -617,12 +653,17 @@ export default function Home() {
       const start = billStart(bill);
       const days = inclusiveDays(start, end);
       for (let index = 0; index < days; index += 1) {
-        ensure(shiftDate(start, index)).allocated += dailyShare;
+        const key=shiftDate(start,index);
+        ensure(key).allocated += billCost(bill,key);
       }
     });
 
     return totals;
-  }, [data]);
+  }, [data,costs]);
+  const current=calendarTotals[day] ?? {allocated:0,paid:0,pending:0};
+  const monthDays=Object.entries(calendarTotals).filter(([key])=>key.startsWith(day.slice(0,7)) && key<=day);
+  const monthCost=monthDays.reduce((sum,[,row])=>sum+row.allocated,0);
+  const monthPending=monthDays.reduce((sum,[,row])=>sum+row.pending,0);
 
   const calendarCells = useMemo(() => {
     const first = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth(), 1);
@@ -638,6 +679,7 @@ export default function Home() {
 
   function openPanel(nextPanel: Exclude<Panel, null>) {
     if (nextPanel === "record") {
+      setDraft({});
       setEditingRecordId(null);
       setSelectedIds([]);
       setFinishIds([]);
@@ -665,9 +707,10 @@ export default function Home() {
       setBillBalanceDate(today());
     }
     if (nextPanel === "sync") {
-      setSyncCode(syncSession?.code ?? createSyncCode());
+      setSyncCode(syncSession?.code ?? (syncCode || createSyncCode()));
       setSyncPassword("");
-      setSyncMessage(syncSession ? "这台设备正在自动同步" : "同一组同步码和密码可在其他设备登录");
+      setFilePassword('');
+      if(!syncSession) setSyncMessage("同一组同步码和密码可在其他设备登录");
     }
     setPanel(nextPanel);
   }
@@ -687,13 +730,11 @@ export default function Home() {
     setSyncMessage("正在安全连接云端…");
     try {
       const session = await deriveSyncSession(syncCode, syncPassword);
-      await connectSync(session, data, true);
-      setSyncCode(session.code);
-      setSyncPassword("");
-      setPanel(null);
+      await synchronize(session,true);
     } catch (error) {
       setSyncStatus("error");
-      setSyncMessage(error instanceof Error && error.message.includes("decrypt") ? "密码不正确，请重新输入" : error instanceof Error ? error.message : "连接失败，请稍后再试");
+      const isPasswordError = error instanceof Error && error.message.includes("decrypt");
+      setSyncMessage(isPasswordError ? "密码不正确，请重新输入" : "手机暂时未连接到云端，请稍后重试");
     }
   }
 
@@ -701,9 +742,9 @@ export default function Home() {
     if (!window.confirm("确定让这台设备停止同步吗？本机已有数据会保留。")) return;
     window.localStorage.removeItem(SYNC_SESSION_KEY);
     syncSessionRef.current = null;
-    syncVersionRef.current = 0;
+
     setSyncSession(null);
-    setSyncReady(false);
+
     setSyncStatus("offline");
     setSyncMessage("这台设备已停止同步");
     setPanel(null);
@@ -725,21 +766,55 @@ export default function Home() {
     setImportMessage("正在读取截图中的商品信息");
 
     try {
-      const { createWorker } = await import("tesseract.js");
+      const { createWorker,PSM } = await import("tesseract.js");
       const worker = await createWorker(["chi_sim", "eng"], undefined, {
         logger: (message) => {
           if (typeof message.progress === "number") setImportProgress(message.progress);
         },
       });
       try {
-        const result = await worker.recognize(file);
-        const parsed = parseOrderScreenshot(result.data.text);
+        const photo=new Image();
+        const url=URL.createObjectURL(file);
+        try { photo.src=url; await photo.decode(); } finally { URL.revokeObjectURL(url); }
+        const canvas=document.createElement("canvas");
+        canvas.width=photo.naturalWidth;
+        canvas.height=photo.naturalHeight;
+        const ctx=canvas.getContext("2d",{willReadFrequently:true})!;
+        ctx.drawImage(photo,0,0);
+        const pixels=ctx.getImageData(0,0,canvas.width,canvas.height).data;
+        const regions=orderRegions(pixels,canvas.width,canvas.height);
+        const parsed:ImportCandidate[]=[];
+        for(const region of regions){
+          setImportMessage(`正在识别第 ${parsed.length+1} / ${regions.length} 件商品`);
+          const fields:string[]=[];
+          for(const field of ["title","price"] as const){
+            const {left,top,width,height}=region[field];
+            const crop=document.createElement("canvas");
+            crop.width=width;
+            crop.height=height;
+            const context=crop.getContext("2d")!;
+            const image=ctx.getImageData(left,top,width,height);
+            const d=image.data;
+            for(let i=0;i<d.length;i+=4){
+              d[i]=d[i+1]=d[i+2]=(.299*d[i]+.587*d[i+1]+.114*d[i+2])<160?0:255;
+            }
+            context.putImageData(image,0,0);
+            await worker.setParameters({tessedit_pageseg_mode:field==="price"?PSM.SINGLE_LINE:PSM.SINGLE_BLOCK,tessedit_char_whitelist:field==="price"?"0123456789.":""});
+            fields.push((await worker.recognize(crop)).data.text);
+          }
+          parsed.push({...readProduct(region,fields[0],fields[1]),id:crypto.randomUUID()});
+        }
+        if(!parsed.some(item=>item.amount)){
+          await worker.setParameters({tessedit_pageseg_mode:PSM.AUTO,tessedit_char_whitelist:""});
+          const fallback=parseOrderScreenshot((await worker.recognize(file)).data.text);
+          if(fallback.length>=parsed.length) parsed.splice(0,parsed.length,...fallback);
+        }
         if (parsed.length === 0) {
           setImportStatus("error");
           setImportMessage("暂时没有识别到商品，请换一张更清晰、包含“实付”金额的订单截图");
           return;
         }
-        setImportDrafts(parsed);
+        setImportDrafts(parsed.map(row=>({...row,name:knownName(row,data.items)})));
         setImportStatus("review");
         setImportMessage(`识别到 ${parsed.length} 件商品，请确认后添加`);
       } finally {
@@ -758,7 +833,10 @@ export default function Home() {
   function confirmImportedItems(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const validDrafts = importDrafts.filter((item) => item.name.trim() && Number(item.amount) > 0);
-    if (validDrafts.length === 0) return;
+    if (!validDrafts.length || validDrafts.length!==importDrafts.length) return window.alert("请补全商品名称和实付金额");
+    const duplicates=validDrafts.filter(row=>data.items.some(item=>item.amount===Number(row.amount) &&
+      [item.name,row.name].every(Boolean) && (item.name.includes(row.name)||row.name.includes(item.name)||item.spec?.startsWith(row.spec || "—"))));
+    if(duplicates.length && !window.confirm(`账本里已有 ${duplicates.length} 件相似商品，确认这是另一笔订单并继续添加？`)) return;
     const timestamp = Date.now();
     const importedItems: StockItem[] = validDrafts.map((item, index) => ({
       id: `item-${timestamp}-${index}`,
@@ -767,6 +845,7 @@ export default function Home() {
       category: item.category,
       spec: [item.spec.trim(), Number(item.quantity) > 1 ? `${item.quantity} 件` : ""].filter(Boolean).join(" · "),
       source: "订单截图",
+      unit:item.unit,
       useCount: 0,
       totalUses: Number(item.totalUses) > 0 ? Math.max(1, Math.round(Number(item.totalUses))) : undefined,
       status: "active",
@@ -779,6 +858,7 @@ export default function Home() {
 
   function editRecord(record: UseRecord) {
     const recordDate = new Date(record.date);
+    setDraft(record.quantities ?? {});
     setEditingRecordId(record.id);
     setSelectedIds(record.itemIds.filter((id) => data.items.some((item) => item.id === id)));
     setFinishIds([]);
@@ -799,10 +879,12 @@ export default function Home() {
       category: itemCategory,
       useCount: 0,
       totalUses,
+      unit:totalUses ? unit : undefined,
       status: "active",
       createdAt: itemDate,
     };
     setData((current) => ({ ...current, items: [next, ...current.items] }));
+    setUnit('次');
     setItemName("");
     setItemAmount("");
     setItemCategory("食材");
@@ -827,54 +909,43 @@ export default function Home() {
     if (selectedIds.length === 0) return;
     const chosenDate = new Date(recordDateTime);
     const recordDate = Number.isNaN(chosenDate.getTime()) ? nowTimestamp() : chosenDate.toISOString();
-    setData((current) => {
-      if (editingRecordId) {
-        const existing = current.records.find((record) => record.id === editingRecordId);
-        if (!existing) return current;
-        const previousIds = new Set(existing.itemIds);
-        const nextIds = new Set(selectedIds);
-        return {
-          ...current,
-          items: current.items.map((item) => {
-            const wasUsed = previousIds.has(item.id);
-            const isUsed = nextIds.has(item.id);
-            if (wasUsed === isUsed) return item;
-            const nextCount = Math.max(0, item.useCount + (isUsed ? 1 : -1));
-            return { ...item, useCount: item.totalUses ? Math.min(item.totalUses, nextCount) : nextCount };
-          }),
-          records: current.records.map((record) => record.id === editingRecordId
-            ? { ...record, title: recordTitle.trim() || "一次使用", itemIds: selectedIds, date: recordDate }
-            : record),
-        };
-      }
-
-      return {
-        ...current,
-        items: current.items.map((item) => selectedIds.includes(item.id)
-          ? {
-              ...item,
-              useCount: item.totalUses ? Math.min(item.totalUses, item.useCount + 1) : item.useCount + 1,
-              status: finishIds.includes(item.id) ? "finished" : item.status,
-              finishedAt: finishIds.includes(item.id) ? recordDate : item.finishedAt,
-            }
-          : item),
-        records: [{ id: `record-${Date.now()}`, title: recordTitle.trim() || "一次使用", itemIds: selectedIds, date: recordDate }, ...current.records],
-      };
-    });
+    if (!writeUsage(selectedIds,recordDate,recordTitle.trim() || "一次使用",draft,editingRecordId,finishIds)) return;
     setPanel(null);
     setEditingRecordId(null);
     if (!editingRecordId) setView("today");
   }
 
-  function quickUse(id: string) {
-    const target = data.items.find((item) => item.id === id);
-    if (!target || !canRecordUse(target)) return;
-    setData((current) => ({
-      ...current,
-      items: current.items.map((item) => item.id === id ? { ...item, useCount: item.totalUses ? Math.min(item.totalUses, item.useCount + 1) : item.useCount + 1 } : item),
-      records: [{ id: `record-${Date.now()}`, title: "快速记录", itemIds: [id], date: nowTimestamp() }, ...current.records],
-    }));
-    setBulkSelectedIds((current) => current.filter((value) => value !== id));
+  function writeUsage(ids:string[],date:string,title:string,values:Record<string,number>,edit:string|null=null,finish:string[]=[]) {
+    const quantities=Object.fromEntries(ids.map(id=>[id,values[id] ?? 1]));
+    const record={id:edit ?? crypto.randomUUID(),title,date,itemIds:ids,quantities};
+    try {
+      const next=recount({...data,records:[record,...data.records.filter(r=>r.id!==edit)]});
+      for(const item of next.items) if(finish.includes(item.id) && !item.totalUses) {
+        item.status="finished";
+        item.finishedAt=date;
+      }
+      setData(next);
+      setAmounts(prev=>Object.fromEntries(Object.entries(prev).filter(([id])=>!ids.includes(id))));
+      return true;
+    } catch(error) {window.alert((error as Error).message);return false;}
+  }
+
+  function picker(item:StockItem,form=false) {
+    if(!item.totalUses) return null;
+    const old=form ? data.records.find(r=>r.id===editingRecordId && r.itemIds.includes(item.id)) : undefined;
+    const max=item.totalUses-item.useCount+(old?units(old,item.id):0);
+    const value=(form?draft:amounts)[item.id] ?? 1;
+    const update=(n:number)=>(form?setDraft:setAmounts)(prev=>({...prev,[item.id]:Math.max(1,Math.min(max,Math.floor(n)))}));
+    return <div className="quantity-picker">
+      <button type="button" disabled={value<=1} aria-label={"减少"+item.name} onClick={()=>update(value-1)}>−</button>
+      <input type="number" min="1" max={max} inputMode="numeric" aria-label={item.name+"本次数量"} value={value || ""} onFocus={e=>e.target.select()} onBlur={()=>update(value)} onChange={e=>e.target.value===""?(form?setDraft:setAmounts)(p=>({...p,[item.id]:0})):update(Number(e.target.value))}/>
+      <span>{item.unit || "次"}</span>
+      <button type="button" disabled={value>=max} aria-label={"增加"+item.name} onClick={()=>update(value+1)}>＋</button>
+    </div>;
+  }
+
+  function quickUse(id:string) {
+    if(writeUsage([id],nowTimestamp(),"快速记录",amounts)) setBulkSelectedIds(prev=>prev.filter(x=>x!==id));
   }
 
   function toggleBulkSelected(id: string) {
@@ -894,15 +965,21 @@ export default function Home() {
       setBulkSelectedIds([]);
       return;
     }
-    setData((current) => ({
-      ...current,
-      items: current.items.map((item) => chosenIds.includes(item.id) ? { ...item, useCount: item.totalUses ? Math.min(item.totalUses, item.useCount + 1) : item.useCount + 1 } : item),
-      records: [{ id: `record-${Date.now()}`, title: "批量使用", itemIds: chosenIds, date: recordDate }, ...current.records],
-    }));
-    setBulkSelectedIds([]);
+    if(writeUsage(chosenIds,recordDate,"批量使用",amounts)) setBulkSelectedIds([]);
   }
 
-  function finishItem(id: string) {
+  function finishItem(id:string) {
+    const item=data.items.find(i=>i.id===id);
+    if(!item) return;
+    if(item.totalUses) {
+      const left=item.totalUses-item.useCount;
+      if(left && window.confirm("将剩余 "+left+(item.unit||"次")+" 全部记入今天并结算？")) writeUsage([id],nowTimestamp(),"用完结算",{[id]:left});
+      return;
+    }
+    if(!item.useCount){
+      if(window.confirm("还没有使用记录，记为今天使用一次并结算？")) writeUsage([id],nowTimestamp(),"用完结算",{},null,[id]);
+      return;
+    }
     setData((current) => ({
       ...current,
       items: current.items.map((item) => item.id === id
@@ -915,18 +992,19 @@ export default function Home() {
   function changeTotalUses(id: string) {
     const item = data.items.find((value) => value.id === id);
     if (!item) return;
-    const answer = window.prompt("填写总共可以使用几次；留空则改为次数不确定。", item.totalUses ? String(item.totalUses) : "");
+    const answer = window.prompt("填写总数量，留空改为按实际使用次数分摊。", item.totalUses ? String(item.totalUses) : "");
     if (answer === null) return;
     if (!answer.trim()) {
-      setData((current) => ({ ...current, items: current.items.map((value) => value.id === id ? { ...value, totalUses: undefined } : value) }));
+      if(data.records.some(r=>r.itemIds.includes(id)&&units(r,id)>1)) return window.alert("已有多份使用记录，请保留数量分摊");
+      setData({...data,items:data.items.map(i=>i.id===id?{...i,totalUses:undefined,unit:undefined}:i)});
       return;
     }
     const nextTotal = Math.round(Number(answer));
     if (!Number.isFinite(nextTotal) || nextTotal < 1) return;
-    setData((current) => ({
-      ...current,
-      items: current.items.map((value) => value.id === id ? { ...value, totalUses: Math.max(value.useCount, nextTotal) } : value),
-    }));
+    if(nextTotal<item.useCount) return window.alert("总数量不能低于已用数量");
+    const label=window.prompt("计量单位，例如 个、克、次",item.unit||"次");
+    if(!label?.trim()) return;
+    setData(recount({...data,items:data.items.map(i=>i.id===id?{...i,totalUses:nextTotal,unit:label.trim().slice(0,5)}:i)}));
   }
 
   function deleteItem(id: string) {
@@ -1025,13 +1103,13 @@ export default function Home() {
         </nav>
 
         <div className="side-note">
-          <span>今日小计</span>
+          <span>今日居家</span>
           <strong>{money(dailyBills)}</strong>
           <small>水电等周期开销 / 天</small>
         </div>
       </aside>
 
-      <section className="app-stage">
+      <section className="app-stage" ref={stage}>
         <header className="app-header">
           <div>
             <p>{view === "today" ? "今天也算得明白" : view === "items" ? "还在慢慢使用" : "每一笔都有去处"}</p>
@@ -1052,9 +1130,9 @@ export default function Home() {
               </section>
 
               <section className="metric-grid" aria-label="记账概况">
-                <article><span>仍在流转</span><strong>{money(activeValue)}</strong><small>{activeItems.length} 样东西还在用</small></article>
-                <article><span>已经归档</span><strong>{money(settledValue)}</strong><small>{finishedItems.length} 样已归档</small></article>
-                <article><span>居家日常</span><strong>{money(dailyBills)}</strong><small>平均每天</small></article>
+                <article><span>今日分摊</span><strong>{money(current.allocated)}</strong><small>{current.pending?current.pending+" 项待结算":"含居家费用 "+money(dailyBills)}</small></article>
+                <article><span>今日实付</span><strong>{money(current.paid)}</strong><small>{day.slice(5).replace("-"," 月 ")} 日</small></article>
+                <article><span>本月分摊</span><strong>{money(monthCost)}</strong><small>{monthPending?monthPending+" 项待结算":"截至今天"}</small></article>
               </section>
 
               <section className="surface-card usage-card">
@@ -1077,15 +1155,12 @@ export default function Home() {
                 <div className="usage-list">
                   {recentRecords.slice(0, 6).map((record) => {
                     const recordItems = record.itemIds.map((id) => itemById(id)).filter((item): item is StockItem => Boolean(item));
-                    const usageText = recordItems.length === 1
-                      ? `已使用 ${recordItems[0].useCount} 次`
-                      : recordItems.length > 1
-                        ? `使用次数：${recordItems.map((item) => `${item.name} ${item.useCount} 次`).join(" · ")}`
-                        : "物品已移除";
+                    const {amount,pending}=costs.get(record.id)!;
+                    const usageText=recordItems.map(item=>item.totalUses ? item.name+" × "+units(record,item.id)+(item.unit||"次") : item.name+" · 累计 "+item.useCount+" 次").join("、");
                     return (
                       <article key={record.id}>
                         <time><b>{recordDay(record.date)}</b><span>{recordTime(record.date)}</span></time>
-                        <div><h4>{recordItems.map((item) => item.name).join("、") || "物品已移除"}</h4><p>{usageText}</p></div>
+                        <div><h4>{usageText}</h4><p>{pending?(amount?money(amount)+" + 待结算":"待结算"):money(amount)}</p></div>
                         <div className="usage-row-actions"><button type="button" onClick={() => editRecord(record)}>编辑</button></div>
                       </article>
                     );
@@ -1113,16 +1188,17 @@ export default function Home() {
                     <div className="inventory-main">
                       <div className="inventory-name-line">
                         <h3>{item.name}</h3>
-                        <span className="pending-tag">{item.totalUses ? (item.useCount >= item.totalUses ? "次数已满" : `剩余 ${item.totalUses - item.useCount} 次`) : (item.useCount === 0 ? "等待使用" : "使用中")}</span>
+                        <span className="pending-tag">{item.totalUses ? (item.useCount >= item.totalUses ? "次数已满" : `剩余 ${item.totalUses - item.useCount} ${item.unit || '次'}`) : (item.useCount === 0 ? "等待使用" : "使用中")}</span>
                       </div>
                       <span className="item-meta">{[item.source, item.category, item.spec].filter(Boolean).join(" · ")}</span>
                       <div className="item-summary">
                         <strong>{money(item.amount)}</strong>
-                        <span>{item.totalUses ? `已用 ${item.useCount} / ${item.totalUses} 次` : `已使用 ${item.useCount} 次`}</span>
-                        {item.totalUses ? <span>{money(item.amount / item.totalUses)} / 次</span> : item.useCount > 0 && <span>预计 {money(item.amount / item.useCount)} / 次</span>}
+                        <span>{item.totalUses ? `已用 ${item.useCount} / ${item.totalUses} ${item.unit || '次'}` : `已使用 ${item.useCount} 次`}</span>
+                        {item.totalUses ? <span>{money(item.amount / item.totalUses)} / {item.unit || '次'}</span> : item.useCount > 0 && <span>预计 {money(item.amount / item.useCount)} / 次</span>}
                       </div>
                     </div>
                     <div className="inventory-controls">
+                      {picker(item)}
                       <button className="use-button" type="button" disabled={!canRecordUse(item)} onClick={() => quickUse(item.id)}>{canRecordUse(item) ? "记录使用" : "已达次数"}</button>
                       <details className="more-menu">
                         <summary aria-label={`管理：${item.name}`}>管理</summary>
@@ -1145,7 +1221,7 @@ export default function Home() {
               <section className="ledger-summary">
                 <div><span>全部已算清</span><strong>{money(settledValue)}</strong></div>
                 <div><span>留下的使用记录</span><strong>{data.records.length}<small> 回</small></strong></div>
-                <div><span>固定开销 / 天</span><strong>{money(dailyBills)}</strong></div>
+                <div><span>今日居家</span><strong>{money(dailyBills)}</strong></div>
               </section>
 
               <div className="segmented" role="tablist" aria-label="生活簿分类">
@@ -1169,9 +1245,15 @@ export default function Home() {
                     {calendarCells.map((key, index) => key ? (
                       <button className={`${selectedDate === key ? "selected" : ""} ${key === today() ? "today" : ""}`} type="button" key={key} onClick={() => setSelectedDate(key)}>
                         <b>{Number(key.slice(-2))}</b>
-                        {(calendarTotals[key]?.allocated ?? 0) > 0 && <span className="calendar-allocated">分 {shortMoney(calendarTotals[key].allocated)}</span>}
-                        {(calendarTotals[key]?.paid ?? 0) > 0 && <span className="calendar-paid">付 {shortMoney(calendarTotals[key].paid)}</span>}
-                        {(calendarTotals[key]?.pending ?? 0) > 0 && <small>{calendarTotals[key].pending} 笔待结算</small>}
+                        {(["allocated","paid"] as const).map(kind=>{
+                          const value=calendarTotals[key]?.[kind] ?? 0;
+                          const label=kind==="paid"?"付":"分";
+                          return value>0 && <span key={kind} className={"calendar-"+kind} aria-label={label+money(value)}>
+                            <span className="full-price">{label} {shortMoney(value)}</span>
+                            <span className="mini-price">{String(Number(value.toFixed(2)))}</span>
+                          </span>;
+                        })}
+                        {(calendarTotals[key]?.pending ?? 0) > 0 && <small>{calendarTotals[key].pending}<span className="full-price"> 笔待结算</span><span className="mini-price">待结</span></small>}
                       </button>
                     ) : <i key={`blank-${index}`} />)}
                   </div>
@@ -1189,12 +1271,11 @@ export default function Home() {
                         <h4>当天分摊</h4>
                         {selectedRecords.map((record) => {
                           const settledParts = record.itemIds.map((id) => itemById(id)).filter((item): item is StockItem => Boolean(item));
-                          const allocated = settledParts.reduce((sum, item) => sum + itemShare(item), 0);
-                          const pending = settledParts.some((item) => itemShare(item) === 0);
-                          return <article key={record.id}><div><b>{record.title}</b><small>{recordTime(record.date)} · {settledParts.map((item) => item.name).join('、')}</small></div><strong>{pending ? (allocated > 0 ? `${money(allocated)} + 待结算` : "待结算") : money(allocated)}</strong></article>;
+                          const {amount:allocated,pending}=costs.get(record.id)!;
+                          return <article key={record.id}><div><b>{settledParts.map(item=>item.name+(item.totalUses?" × "+units(record,item.id)+(item.unit||"次"):"")).join("、")}</b><small>{recordTime(record.date)} {["快速记录","批量使用"].includes(record.title)?"":record.title}</small></div><div className="usage-row-actions"><strong>{pending ? (allocated > 0 ? `${money(allocated)} + 待结算` : "待结算") : money(allocated)}</strong><button type="button" onClick={()=>editRecord(record)}>编辑</button></div></article>;
                         })}
                         {data.bills.filter((bill) => billCoversDate(bill, selectedDate)).map((bill) => (
-                          <article key={`share-${bill.id}`}><div><b>{bill.name}</b><small>{billModeOf(bill) === "postpaid" ? "账期补算" : "余额消耗"} · 第 {Math.round((dateFromKey(selectedDate).getTime() - dateFromKey(billStart(bill)).getTime()) / 86400000) + 1} 天</small></div><strong>{money(billDailyShare(bill) ?? 0)}</strong></article>
+                          <article key={`share-${bill.id}`}><div><b>{bill.name}</b><small>{billModeOf(bill) === "postpaid" ? "账期补算" : "余额消耗"} · 第 {Math.round((dateFromKey(selectedDate).getTime() - dateFromKey(billStart(bill)).getTime()) / 86400000) + 1} 天</small></div><strong>{money(billCost(bill,selectedDate))}</strong></article>
                         ))}
                         {data.bills.filter((bill) => billModeOf(bill) === "prepaid" && billDailyShare(bill) === null && dateKey(bill.date) === selectedDate).map((bill) => <article key={`pending-${bill.id}`}><div><b>{bill.name}</b><small>等待更新电费余额</small></div><strong>待结算</strong></article>)}
                         {selectedRecords.length === 0 && data.bills.filter((bill) => billCoversDate(bill, selectedDate) || (billModeOf(bill) === "prepaid" && billDailyShare(bill) === null && dateKey(bill.date) === selectedDate)).length === 0 && <p>当天没有分摊记录</p>}
@@ -1216,8 +1297,8 @@ export default function Home() {
                   {finishedItems.map((item) => (
                     <article key={item.id}>
                       <span className="settled-check">✓</span>
-                      <div><h3>{item.name}</h3><p>{money(item.amount)} ÷ {item.totalUses ?? item.useCount} 次</p></div>
-                      <div className="settled-side"><strong>{money(itemShare(item))}<small>/次</small></strong><button type="button" onClick={() => deleteItem(item.id)}>删除</button></div>
+                      <div><h3>{item.name}</h3><p>{money(item.amount)} ÷ {item.totalUses ?? item.useCount} {item.unit||'次'}</p></div>
+                      <div className="settled-side"><strong>{money(itemShare(item))}<small>/{item.unit||'次'}</small></strong><button type="button" onClick={() => deleteItem(item.id)}>删除</button></div>
                     </article>
                   ))}
                   {finishedItems.length === 0 && <div className="empty-card"><span>✓</span><b>还没有归档的物品</b><small>用完结算后，结果会收在这里。</small></div>}
@@ -1257,7 +1338,7 @@ export default function Home() {
       </nav>
 
       {panel && (
-        <div className="modal-backdrop" role="presentation" onMouseDown={() => setPanel(null)}>
+        <div ref={sheet} className="modal-backdrop" role="presentation" onMouseDown={() => setPanel(null)}>
           <section className="form-panel" role="dialog" aria-modal="true" aria-labelledby="panel-title" onMouseDown={(event) => event.stopPropagation()}>
             <div className="form-header">
               <div><p>{panel === "item" ? "收进置物间" : panel === "record" ? (editingRecordId ? "调整已有记录" : "一次选好") : panel === "import" ? "从订单里识别" : panel === "sync" ? "在不同设备继续使用" : editingBillId ? "补充账单信息" : "按实际方式计算"}</p><h2 id="panel-title">{panel === "item" ? "添一件" : panel === "record" ? (editingRecordId ? "编辑记录" : "多选记录") : panel === "import" ? "导入订单截图" : panel === "sync" ? "云端同步" : editingBillId ? "编辑居家账单" : "添一项居家账单"}</h2></div>
@@ -1272,9 +1353,10 @@ export default function Home() {
                   <label><span>放在哪一类</span><select value={itemCategory} onChange={(event) => setItemCategory(event.target.value as ItemCategory)}><option>食材</option><option>日用</option><option>其他</option></select></label>
                 </div>
                 <div className="field-row">
-                  <label><span>使用次数</span><select value={itemUsePlan} onChange={(event) => setItemUsePlan(event.target.value as UsePlan)}><option value="unknown">暂时不确定</option><option value="known">已知总次数</option></select></label>
-                  {itemUsePlan === "known" && <label><span>总共可以用几次</span><input type="number" inputMode="numeric" min="1" step="1" value={itemTotalUses} onChange={(event) => setItemTotalUses(event.target.value)} placeholder="例如：8" required /></label>}
+                  <label><span>分摊方式</span><select value={itemUsePlan} onChange={(event) => setItemUsePlan(event.target.value as UsePlan)}><option value="unknown">暂时不确定</option><option value="known">按数量或次数</option></select></label>
+                  {itemUsePlan === "known" && <label><span>总数量</span><input type="number" inputMode="numeric" min="1" step="1" value={itemTotalUses} onChange={(event) => setItemTotalUses(event.target.value)} placeholder="例如：8" required /></label>}
                 </div>
+                {itemUsePlan==="known" && <label>单位<select value={unit} onChange={e=>setUnit(e.target.value)}>{["次","个","只","片","包","瓶","克","毫升"].map(u=><option key={u}>{u}</option>)}</select></label>}
                 <label><span>支付日期</span><input type="date" value={itemDate} onChange={(event) => setItemDate(event.target.value)} required /></label>
                 <button className="submit-button" type="submit">收进置物间</button>
               </form>
@@ -1292,9 +1374,10 @@ export default function Home() {
                       return (
                         <div className={`check-row ${checked ? "checked" : ""}`} key={item.id}>
                           <button type="button" className="item-check" onClick={() => toggleSelected(item.id)} aria-pressed={checked}>
-                            <span>{checked ? "✓" : ""}</span><b>{item.name}</b><small>已经用过 {item.useCount} 次</small>
+                            <span>{checked ? "✓" : ""}</span><b>{item.name}</b><small>已用 {item.useCount} {item.unit||'次'}</small>
                           </button>
-                          {checked && !editingRecordId && <label className="finish-check"><input type="checkbox" checked={finishIds.includes(item.id)} onChange={() => toggleFinished(item.id)} /> 这次正好用完</label>}
+                          {checked && picker(item,true)}
+                          {checked && !item.totalUses && !editingRecordId && <label className="finish-check"><input type="checkbox" checked={finishIds.includes(item.id)} onChange={() => toggleFinished(item.id)} /> 这次正好用完</label>}
                         </div>
                       );
                     })}
@@ -1308,10 +1391,10 @@ export default function Home() {
             {panel === "import" && (
               <form className="import-form" onSubmit={confirmImportedItems}>
                 <label className="upload-zone">
-                  <input type="file" accept="image/*" onChange={(event) => readOrderScreenshot(event.target.files?.[0])} />
+                  <input type="file" accept="image/*" disabled={importStatus==="reading"} onChange={(event) => {void readOrderScreenshot(event.target.files?.[0]);event.target.value="";}} />
                   <span>▣</span>
                   <b>{importStatus === "idle" ? "选择订单截图" : "重新选择截图"}</b>
-                  <small>支持微信、淘宝、拼多多等订单截图</small>
+                  <small>请保留商品名称和右侧实付金额</small>
                 </label>
 
                 {importPreview && <img className="import-preview" src={importPreview} alt="待识别的订单截图" />}
@@ -1327,7 +1410,7 @@ export default function Home() {
 
                 {importStatus === "review" && (
                   <>
-                    <div className="import-message"><b>{importMessage}</b><span>名称和金额都可以直接修改，确认无误后再添加。</span></div>
+                    <div className="import-message"><b>{importMessage}</b><span>{importDrafts.some(item=>!item.amount)?"有金额无法确认，请对照截图补填":"实付合计 "+money(importDrafts.reduce((sum,row)=>sum+Number(row.amount),0))} · 请核对支付日期</span></div>
                     <div className="import-items">
                       {importDrafts.map((item, index) => (
                         <article className="import-item" key={item.id}>
@@ -1336,7 +1419,7 @@ export default function Home() {
                           <div className="import-item-fields">
                             <label><span>实付金额</span><div className="input-with-unit"><i>¥</i><input type="number" inputMode="decimal" min="0.01" step="0.01" value={item.amount} onChange={(event) => updateImportDraft(item.id, { amount: event.target.value })} required /></div></label>
                             <label><span>数量</span><input type="number" inputMode="numeric" min="1" step="1" value={item.quantity} onChange={(event) => updateImportDraft(item.id, { quantity: event.target.value })} /></label>
-                            <label><span>总次数（可选）</span><input type="number" inputMode="numeric" min="1" step="1" value={item.totalUses} onChange={(event) => updateImportDraft(item.id, { totalUses: event.target.value })} placeholder="不确定可留空" /></label>
+                            <label><span>总量（{item.unit || "次"}）</span><input type="number" inputMode="numeric" min="1" step="1" value={item.totalUses} onChange={(event) => updateImportDraft(item.id, { totalUses: event.target.value })} placeholder="不确定可留空" /></label>
                             <label><span>分类</span><select value={item.category} onChange={(event) => updateImportDraft(item.id, { category: event.target.value as ItemCategory })}><option>食材</option><option>日用</option><option>其他</option></select></label>
                           </div>
                           <label><span>规格</span><input value={item.spec} onChange={(event) => updateImportDraft(item.id, { spec: event.target.value })} placeholder="可不填" /></label>
@@ -1355,9 +1438,10 @@ export default function Home() {
                 {syncSession ? (
                   <>
                     <div className="sync-connected">
-                      <span>✓</span>
-                      <div><b>这台设备正在自动同步</b><small>{syncMessage || "每次修改都会保存到云端"}</small></div>
+                      <span>{syncStatus==="synced"?"✓":"↻"}</span>
+                      <div><b>{syncStatus==="error"?"尚未同步，联网后重试":"自动同步"}</b><small>{syncMessage || "每次修改都会保存到云端"}</small></div>
                     </div>
+                    <button type="button" className="submit-button" onClick={()=>synchronize(syncSession)}>立即同步</button>
                     <label><span>你的同步码</span><div className="sync-code-display"><b>{syncSession.code}</b><button type="button" onClick={() => navigator.clipboard?.writeText(syncSession.code)}>复制</button></div></label>
                     <div className="form-tip"><b>在另一台设备使用</b><span>打开网站，点击“开启同步”，输入这组同步码和原来的密码。</span></div>
                     <button className="secondary-danger" type="button" onClick={disconnectSync}>让这台设备停止同步</button>
@@ -1374,6 +1458,13 @@ export default function Home() {
                 )}
               </form>
             )}
+
+            {panel==="sync" && <details className="transfer"><summary>加密文件互传</summary>
+              <p>两台设备使用同一个文件密码。导入会合并新增记录，不同步删除。</p>
+              <input type="password" placeholder="文件密码，至少 8 位" aria-label="文件密码" autoComplete="new-password" value={filePassword} onChange={e=>setFilePassword(e.target.value)}/>
+              <button type="button" className="submit-button" onClick={()=>transfer()}>导出加密账本</button>
+              <label>导入加密账本<input type="file" accept=".json,application/json" onChange={e=>{const f=e.target.files?.[0];if(f) void transfer(f);e.target.value="";}}/></label>
+            </details>}
 
             {panel === "bill" && (
               <form onSubmit={saveBill}>
