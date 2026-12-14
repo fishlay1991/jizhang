@@ -309,10 +309,6 @@ function recordTime(value: string) {
   return new Intl.DateTimeFormat("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false }).format(date);
 }
 
-function categoryClass(category: ItemCategory) {
-  return category === "食材" ? "food" : category === "日用" ? "daily" : "other";
-}
-
 function itemShare(item: StockItem) {
   if (item.totalUses && item.totalUses > 0) return item.amount / item.totalUses;
   if (item.status === "finished" && item.useCount > 0) return item.amount / item.useCount;
@@ -1206,34 +1202,29 @@ export default function Home() {
               </div>
               <div className="inventory-grid">
                 {activeItems.map((item) => (
-                  <article className={`inventory-card compact-inventory-card ${bulkSelectedIds.includes(item.id) ? "bulk-selected" : ""}`} key={item.id}>
+                  <article className="inventory-card shelf-card" key={item.id}>
+                    <div className="shelf-tools">
                     <button className="bulk-check" type="button" aria-label={`选择${item.name}`} aria-pressed={bulkSelectedIds.includes(item.id)} disabled={!canRecordUse(item)} onClick={() => toggleBulkSelected(item.id)}>
                       {bulkSelectedIds.includes(item.id) ? "✓" : ""}
                     </button>
-                    <span className={`item-glyph large ${categoryClass(item.category)}`}>{item.name.slice(0, 1)}</span>
-                    <div className="inventory-main">
-                      <div className="inventory-name-line">
-                        <h3>{item.name}</h3>
-                        <span className="pending-tag">{item.totalUses ? (item.useCount >= item.totalUses ? "次数已满" : `剩余 ${item.totalUses - item.useCount} ${item.unit || '次'}`) : (item.useCount === 0 ? "等待使用" : "使用中")}</span>
-                      </div>
-                      <span className="item-meta">{[item.source, item.category, item.spec].filter(Boolean).join(" · ")}</span>
-                      <div className="item-summary">
-                        <strong>{money(item.amount)}</strong>
-                        <span>{item.totalUses ? `已用 ${item.useCount} / ${item.totalUses} ${item.unit || '次'}` : `已使用 ${item.useCount} 次`}</span>
-                        {item.totalUses ? <span>{money(item.amount / item.totalUses)} / {item.unit || '次'}</span> : item.useCount > 0 && <span>预计 {money(item.amount / item.useCount)} / 次</span>}
-                      </div>
-                    </div>
-                    <div className="inventory-controls">
-                      {picker(item)}
-                      <button className="use-button" type="button" disabled={!canRecordUse(item)} onClick={() => quickUse(item.id)}>{canRecordUse(item) ? "记录使用" : "已达次数"}</button>
-                      <details className="more-menu">
-                        <summary aria-label={`管理：${item.name}`}>管理</summary>
+                    <span>{[item.category,item.spec].filter(Boolean).join(" · ")}</span>
+                      <details className="more-menu" name="shelf-actions">
+                        <summary aria-label={`管理：${item.name}`} title="管理">•••</summary>
                         <div>
+                          {(item.source || item.spec) && <small>{[item.source,item.spec].filter(Boolean).join(" · ")}</small>}
                           <button type="button" onClick={() => changeTotalUses(item.id)}>{item.totalUses ? "修改总次数" : "设置总次数"}</button>
                           <button type="button" onClick={() => finishItem(item.id)}>用完结算</button>
                           <button className="delete-action" type="button" onClick={() => deleteItem(item.id)}>删除物品</button>
                         </div>
                       </details>
+                    </div>
+                    <h3>{item.name}</h3>
+                    <strong>{money(item.amount)}</strong>
+                    {Boolean(item.totalUses || item.useCount > 0) && <small>{item.totalUses ? "" : "预计 "}{money(item.amount/(item.totalUses || item.useCount))} / {item.unit || "次"}</small>}
+                    <div className="shelf-actions">
+                      {canRecordUse(item) && picker(item)}
+                      <span>{item.totalUses ? `余 ${item.totalUses-item.useCount} / ${item.totalUses} ${item.unit || "次"}` : item.useCount ? `已用 ${item.useCount} 次` : "还未使用"}</span>
+                      <button className="use-button" type="button" aria-label={`记录使用：${item.name}`} disabled={!canRecordUse(item)} onClick={() => quickUse(item.id)}>{canRecordUse(item) ? "＋ 记录" : "已用完"}</button>
                     </div>
                   </article>
                 ))}
