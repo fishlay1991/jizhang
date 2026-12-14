@@ -48,10 +48,8 @@ type SyncSession = { code: string; accountId: string; authToken: string; encrypt
 type SyncStatus = "offline" | "connecting" | "synced" | "saving" | "error";
 
 const STORAGE_KEY = "tantan-inventory-v2";
-const SYNC_SESSION_KEY = "tantan-sync-session-v1";
-const SYNC_API_URL = typeof window !== "undefined" && window.location.hostname === "fishlay1991.github.io"
-  ? "https://tantan-expense-splitter-1211.peppy-thyme-3004.chatgpt.site/api/sync"
-  : "/api/sync";
+const SYNC_SESSION_KEY = "jixu-supabase-session-v1";
+const SYNC_API_URL = "https://ffjldnaenvfojvzjtfej.supabase.co/rest/v1/rpc/jixu_sync";
 const initialData: SavedData = {items:[], records:[], bills:[]};
 
 function bytesToBase64(bytes: Uint8Array) {
@@ -484,14 +482,17 @@ export default function Home() {
     try {
       const response=await fetch(SYNC_API_URL,{
         method:"POST",credentials:"omit",signal:controller.signal,
-        headers:{"Content-Type":"text/plain;charset=UTF-8"},
+        headers:{"Content-Type":"application/json",apikey:"sb_publishable_DOa2MoDktoT9fVhfj0JsaQ_wLG76rQM"},
         body:JSON.stringify({action,accountId:session.accountId,authToken:session.authToken,payload,baseVersion})
       });
-      if(response.status===401) throw Error("同步码或密码不正确");
+      if(response.status===401 || response.status===403) throw Error("云端接口授权失败，请保留本机账目");
       if(response.status===409) throw Error("云端有新记录，稍后自动重试");
       if(!response.headers.get("content-type")?.includes("application/json")) throw Error("云端访问受限，请换网络或使用加密文件");
       const result=await response.json();
-      if(action==="pull" && response.status===404 && result.exists===false) return null;
+      if(action==="pull" && response.ok && result.exists===false) return null;
+      if(result.error==="occupied") throw Error("同步码已使用，请核对密码");
+      if(result.error==="conflict") throw Error("另一台设备刚更新了账本，请重新同步");
+      if(result.code==="23514") throw Error("账本超过同步限制，请导出加密文件");
       if(!response.ok || !Number.isInteger(result.version)) throw Error("云端暂时不可用");
       return result;
     } finally {clearTimeout(timer);}
@@ -509,6 +510,12 @@ export default function Home() {
       const remote=await request(session,"pull");
       if(!valid()) return;
       if(!remote && base) throw Error("找不到原云端账本，已暂停同步");
+      if(!remote && !first) throw Error("未找到云端账本，请核对同步码和密码");
+      if(!remote && first && !window.confirm("未匹配到已有账本。要用本机数据创建新云端账本吗？如果是连接另一台设备，请取消并核对同步码和密码。")){
+        setSyncStatus("offline");
+        setSyncMessage("请核对另一台设备的同步码和密码");
+        return;
+      }
       const cloud=remote ? await decryptSyncData(remote.payload,session) : null;
       if(!valid()) return;
       if(latest.current!==local) throw Error("本机账目已变化，请重新同步");
