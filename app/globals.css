@@ -1150,14 +1150,15 @@ select:focus { border-color: #78897e; box-shadow: 0 0 0 4px rgba(105,121,111,.10
   background:#e4eee5; border-color:#637e6b; box-shadow:inset 0 0 0 1px #637e6b;
 }
 .shelf-tools {
-  width:100%; display:grid; grid-template-columns:18px 1fr 30px; gap:8px;
+  width:100%; display:grid; grid-template-columns:18px minmax(0,1fr) 36px; gap:6px;
   align-items:center; color:var(--muted); font-size:11px;
 }
 .shelf-tools .bulk-check { position:relative; width:17px; height:17px; border-radius:50%; }
 .shelf-tools .bulk-check::after { content:""; position:absolute; inset:-9px; }
 .shelf-card:has(details[open]) { position:relative; z-index:3; }
 .shelf-tools details.more-menu { min-width:0; }
-.shelf-tools .more-menu summary { min-width:0; height:38px; padding:0; border:0; background:none; font-size:14px; letter-spacing:2px; }
+.shelf-tools > span { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.shelf-tools .more-menu summary { min-width:0; height:38px; padding:0; border:0; background:none; }
 .shelf-tools .more-menu > div { position:absolute; top:100%; right:0; margin:0; width:145px; }
 .shelf-tools .more-menu > div button { font-size:13px; min-height:40px; text-align:center; }
 .shelf-tools small { padding:6px; font-size:12px; }

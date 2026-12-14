@@ -315,6 +315,13 @@ function itemShare(item: StockItem) {
   return 0;
 }
 
+function shelfSpec(spec = "") {
+  return spec.split("·").map(part => part
+    .replace(/\d+(?:\.\d+)?\s*(?:千克|公斤|毫克|克|斤|两|磅|(?:kg|mg|g|lbs?|oz)(?![a-z]))/gi, "")
+    .replace(/^[\s×*/xX]+|[\s×*/xX]+$/g, "")
+  ).filter(Boolean).join(" · ");
+}
+
 function canRecordUse(item: StockItem) {
   return !item.totalUses || item.useCount < item.totalUses;
 }
@@ -1207,11 +1214,15 @@ export default function Home() {
                     <button className="bulk-check" type="button" aria-label={`选择${item.name}`} aria-pressed={bulkSelectedIds.includes(item.id)} disabled={!canRecordUse(item)} onClick={() => toggleBulkSelected(item.id)}>
                       {bulkSelectedIds.includes(item.id) ? "✓" : ""}
                     </button>
-                    <span>{[item.category,item.spec].filter(Boolean).join(" · ")}</span>
+                    <span>{[item.category,shelfSpec(item.spec)].filter(Boolean).join(" · ")}</span>
                       <details className="more-menu" name="shelf-actions">
-                        <summary aria-label={`管理：${item.name}`} title="管理">•••</summary>
+                        <summary aria-label={`管理：${item.name}`} title="管理">
+                          <svg width="20" height="20" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                            <circle cx="4" cy="10" r="1.6" /><circle cx="10" cy="10" r="1.6" /><circle cx="16" cy="10" r="1.6" />
+                          </svg>
+                        </summary>
                         <div>
-                          {(item.source || item.spec) && <small>{[item.source,item.spec].filter(Boolean).join(" · ")}</small>}
+                          {item.source && <small>{item.source}</small>}
                           <button type="button" onClick={() => changeTotalUses(item.id)}>{item.totalUses ? "修改总次数" : "设置总次数"}</button>
                           <button type="button" onClick={() => finishItem(item.id)}>用完结算</button>
                           <button className="delete-action" type="button" onClick={() => deleteItem(item.id)}>删除物品</button>
