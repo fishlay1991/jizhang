@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="sage" x2=".8" y2="1">
+      <stop stop-color="#b5c9b7"/><stop offset=".65" stop-color="#829d8c"/><stop offset="1" stop-color="#688778"/>
+    </linearGradient>
+    <radialGradient id="wash"><stop stop-color="#eaf1cf" stop-opacity=".33"/><stop offset="1" stop-color="#edf6dd" stop-opacity="0"/></radialGradient>
+  </defs>
+  <path fill="url(#sage)" d="M0 0H512V512H0z"/>
+  <circle cx="52" cy="370" r="277" fill="url(#wash)"/>
+  <g fill="#fffdf4">
+    <path d="M256 92C241 127 202 164 202 202a54 54 0 1 0 108 0c0-38-39-75-54-110Z"/>
+    <path fill="#e2ecdb" d="M102 205C169 218 240 269 247 340c-36-24-61-50-86-80 19 42 54 79 93 105-94 12-158-60-152-160Z"/>
+    <path d="M412 176C333 208 266 261 264 347c38-28 70-63 94-104-15 53-60 107-126 148 110 11 186-76 180-215Z"/>
+  </g>
+</svg>

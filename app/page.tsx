@@ -578,7 +578,7 @@ export default function Home() {
         bundle.payload=await encryptSyncData(latest.current,session);
         const link=document.createElement("a");
         link.href=URL.createObjectURL(new Blob([JSON.stringify(bundle)],{type:"application/json"}));
-        link.download="摊摊-"+today()+".json";
+        link.download="几许-"+today()+".json";
         link.click();
         setTimeout(()=>URL.revokeObjectURL(link.href),30000);
       }
@@ -1091,9 +1091,9 @@ export default function Home() {
   return (
     <main className="app-shell">
       <aside className="sidebar">
-        <button className="brand" type="button" onClick={() => navigate("today")} aria-label="摊摊首页">
-          <span className="brand-mark">摊</span>
-          <span><b>摊摊</b><small>用过才算</small></span>
+        <button className="brand" type="button" onClick={() => navigate("today")} aria-label="几许首页">
+          <img className="brand-mark" src={new URL("./jixu.svg",import.meta.url).href} alt="" />
+          <span><b>几许</b><small>生活账本</small></span>
         </button>
 
         <nav className="side-nav" aria-label="主要功能">
@@ -1112,7 +1112,7 @@ export default function Home() {
       <section className="app-stage" ref={stage}>
         <header className="app-header">
           <div>
-            <p>{view === "today" ? "今天也算得明白" : view === "items" ? "还在慢慢使用" : "每一笔都有去处"}</p>
+            <p>几许 · 生活账本</p>
             <h1>{view === "today" ? "日常" : view === "items" ? "置物间" : "生活簿"}</h1>
           </div>
           <button className={`sync-pill ${syncStatus}`} type="button" onClick={() => openPanel("sync")}>
