@@ -58,6 +58,19 @@ function bytesToBase64(bytes: Uint8Array) {
   return window.btoa(binary);
 }
 
+function bookKey(session:SyncSession|null) {
+  return STORAGE_KEY+"-book-"+(session?.accountId ?? "guest");
+}
+
+function migrateBook(storage:Storage, session:SyncSession|null) {
+  const legacy=storage.getItem(STORAGE_KEY);
+  if(!legacy || storage.getItem(STORAGE_KEY+"-migrated")) return;
+  // A detached legacy copy may belong to a previous login. Keep it out of guest mode.
+  const detached=!session && Object.keys(storage).some(k=>k.startsWith(SYNC_SESSION_KEY+"-base-") || k.startsWith("tantan-sync-session-v1"));
+  if(!detached && !storage.getItem(bookKey(session))) storage.setItem(bookKey(session),legacy);
+  storage.setItem(STORAGE_KEY+"-migrated",detached?"unassigned":bookKey(session));
+}
+
 function base64ToBytes(value: string) {
   const binary = window.atob(value);
   return Uint8Array.from(binary, (character) => character.charCodeAt(0));
@@ -451,18 +464,26 @@ export default function Home() {
 
   useEffect(()=>{
     try {
-      const raw=localStorage.getItem(STORAGE_KEY);
+      const existing=localStorage.getItem(SYNC_SESSION_KEY);
+      const active:SyncSession|null=existing?JSON.parse(existing):null;
+      migrateBook(localStorage,active);
+      const raw=localStorage.getItem(bookKey(active));
       if(raw) {
         const saved=JSON.parse(raw) as SavedData;
         if(![saved.items,saved.records,saved.bills].every(Array.isArray)) throw Error();
         setData(saved);
       }
-      const existing=localStorage.getItem(SYNC_SESSION_KEY);
-      if(existing) {
-        syncSessionRef.current=JSON.parse(existing);
-        setSyncSession(syncSessionRef.current);
-      }
+      syncSessionRef.current=active;
+      setSyncSession(active);
       setReady(true);
+      const changed=(event:StorageEvent)=>{
+        if(event.key===SYNC_SESSION_KEY || event.key===null){
+          syncSessionRef.current=null;
+          window.location.reload();
+        }
+      };
+      window.addEventListener("storage",changed);
+      return ()=>window.removeEventListener("storage",changed);
     } catch {window.alert("本地账本无法读取，已停止自动写入。请勿清除浏览器数据。");}
   },[]);
 
@@ -471,7 +492,7 @@ export default function Home() {
     if(ready) {
       const session=syncSessionRef.current;
       if(session && localStorage.getItem(baselineKey(session))!==JSON.stringify(data)) setSyncStatus("saving");
-      try {localStorage.setItem(STORAGE_KEY,JSON.stringify(data));}
+      try {localStorage.setItem(bookKey(session),JSON.stringify(data));}
       catch {setSyncStatus("error");setSyncMessage("设备存储已满，请立即导出账本");}
     }
   },[data,ready]);
@@ -501,12 +522,12 @@ export default function Home() {
   async function synchronize(session:SyncSession,first=false) {
     if(syncing.current || !ready) return;
     syncing.current=true;
-    const local=latest.current;
-    const valid=()=>first || syncSessionRef.current===session;
+    const original=latest.current;
+    const valid=()=>first ? !localStorage.getItem(SYNC_SESSION_KEY) : syncSessionRef.current===session;
     try {
       const key=baselineKey(session);
       const base=JSON.parse(localStorage.getItem(key) || "null") as SavedData|null;
-      if(!base || !same(local,base)) setSyncStatus(first?"connecting":"saving");
+      if(!base || !same(original,base)) setSyncStatus(first?"connecting":"saving");
       const remote=await request(session,"pull");
       if(!valid()) return;
       if(!remote && base) throw Error("找不到原云端账本，已暂停同步");
@@ -518,34 +539,36 @@ export default function Home() {
       }
       const cloud=remote ? await decryptSyncData(remote.payload,session) : null;
       if(!valid()) return;
-      if(latest.current!==local) throw Error("本机账目已变化，请重新同步");
+      if(latest.current!==original) throw Error("本机账目已变化，请重新同步");
+      const target=bookKey(session);
+      const saved=first && cloud ? localStorage.getItem(target) : null;
+      const local:SavedData=first && cloud ? (saved ? JSON.parse(saved) : cloud) : original;
       const next=cloud ? (same(local,base) ? cloud : same(cloud,base) || same(local,cloud) ? local : mergeSavedData(local,cloud,base??undefined)) : local;
       if(!same(next,cloud)) {
         const encrypted=await encryptSyncData(next,session);
         if(!valid()) return;
-        if(latest.current!==local) throw Error("本机账目已变化，请重新同步");
+        if(latest.current!==original) throw Error("本机账目已变化，请重新同步");
         const result=await request(session,"push",encrypted,remote?.version ?? 0);
         const check=await request(session,"pull");
         if(check?.version!==result.version || check?.payload!==encrypted) throw Error("未确认上传结果，将再次核对");
       }
       if(!valid()) return;
-      if(latest.current!==local) {
+      if(latest.current!==original) {
         if(same(next,local)) localStorage.setItem(key,JSON.stringify(next));
         throw Error("本机账目已变化，请重新同步");
       }
-      if(!same(next,local)) {
-        localStorage.setItem(STORAGE_KEY+"-before-sync",JSON.stringify(local));
-        localStorage.setItem(STORAGE_KEY,JSON.stringify(next));
-        setData(next);
-      }
+      if(!same(next,local)) localStorage.setItem(target+"-before-sync",JSON.stringify(local));
+      localStorage.setItem(target,JSON.stringify(next));
       localStorage.setItem(key,JSON.stringify(next));
       if(first){
         localStorage.setItem(SYNC_SESSION_KEY,JSON.stringify(session));
+        if(!cloud) localStorage.removeItem(bookKey(null));
         syncSessionRef.current=session;
         setSyncSession(session);
         setSyncPassword("");
         setPanel(null);
       }
+      if(!same(next,original)) setData(next);
       setSyncStatus("synced");
       setSyncMessage("上次核对 "+new Date().toLocaleTimeString("zh-CN"));
     } catch(error) {
@@ -578,7 +601,7 @@ export default function Home() {
         const imported=await decryptSyncData(bundle.payload,session);
         const merged=mergeSavedData(latest.current,imported);
         if(!window.confirm("合并后共 "+merged.items.length+" 件物品、"+merged.records.length+" 条使用记录、"+merged.bills.length+" 笔账单。确认合并？")) return;
-        localStorage.setItem(STORAGE_KEY+"-before-import",JSON.stringify(latest.current));
+        localStorage.setItem(bookKey(syncSession)+"-before-import",JSON.stringify(latest.current));
         setData(merged);
         setPanel(null);
       } else {
@@ -746,15 +769,11 @@ export default function Home() {
   }
 
   function disconnectSync() {
-    if (!window.confirm("确定让这台设备停止同步吗？本机已有数据会保留。")) return;
+    if (!window.confirm("退出后会隐藏这份账本。请先保存同步码，再用原同步码和密码重新打开。")) return;
     window.localStorage.removeItem(SYNC_SESSION_KEY);
     syncSessionRef.current = null;
 
-    setSyncSession(null);
-
-    setSyncStatus("offline");
-    setSyncMessage("这台设备已停止同步");
-    setPanel(null);
+    window.location.reload();
   }
 
   async function readOrderScreenshot(file?: File) {
@@ -1451,11 +1470,11 @@ export default function Home() {
                     <button type="button" className="submit-button" onClick={()=>synchronize(syncSession)}>立即同步</button>
                     <label><span>你的同步码</span><div className="sync-code-display"><b>{syncSession.code}</b><button type="button" onClick={() => navigator.clipboard?.writeText(syncSession.code)}>复制</button></div></label>
                     <div className="form-tip"><b>在另一台设备使用</b><span>打开网站，点击“开启同步”，输入这组同步码和原来的密码。</span></div>
-                    <button className="secondary-danger" type="button" onClick={disconnectSync}>让这台设备停止同步</button>
+                    <button className="secondary-danger" type="button" onClick={disconnectSync}>退出并隐藏账本</button>
                   </>
                 ) : (
                   <>
-                    <div className="form-tip"><b>现有记录不会丢失</b><span>第一次连接会把当前设备的数据安全上传；之后在其他设备输入相同信息即可继续使用。</span></div>
+                    <div className="form-tip"><b>打开自己的账本</b><span>连接已有账本时，本机独立记录不会自动合并。创建新账本时会带入本机记录。</span></div>
                     <label><span>同步码</span><div className="sync-code-input"><input value={syncCode} onChange={(event) => setSyncCode(displaySyncCode(event.target.value))} autoCapitalize="characters" autoComplete="username" placeholder="例如：ABCD-EFGH-JKLM" required /><button type="button" onClick={() => setSyncCode(createSyncCode())}>换一个</button></div></label>
                     <label><span>密码</span><input type="password" value={syncPassword} onChange={(event) => setSyncPassword(event.target.value)} autoComplete="current-password" minLength={8} placeholder="至少 8 位，请妥善记住" required /></label>
                     <div className={`sync-message ${syncStatus === "error" ? "error" : ""}`} role="status">{syncMessage}</div>
