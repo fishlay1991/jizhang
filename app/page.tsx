@@ -9,8 +9,8 @@ type UsePlan = "unknown" | "known";
 type BillMode = "postpaid" | "prepaid";
 type View = "today" | "items" | "ledger";
 type LedgerTab = "records" | "settled" | "bills";
-type Panel = "item" | "record" | "bill" | "import" | "sync" | null;
-type RecentRange = "today" | "week" | "month" | "previous" | "custom";
+type Panel = "item" | "record" | "bill" | "import" | "sync" | "expense" | null;
+type RecentRange = "today" | "week" | "month" | "previous";
 
 type StockItem = {
   id: string;
@@ -28,7 +28,7 @@ type StockItem = {
   finishedAt?: string;
 };
 
-type UseRecord = { id: string; title: string; quantities?: Record<string, number>; itemIds: string[]; date: string };
+type UseRecord = { id: string; title: string; expense?:{amount:number;category:string}; quantities?: Record<string, number>; itemIds: string[]; date: string };
 type UtilityBill = {
   id: string;
   name: string;
@@ -153,22 +153,23 @@ function recount(book: SavedData): SavedData {
 
 function same(a: unknown,b: unknown) { return JSON.stringify(a) === JSON.stringify(b); }
 
-function mergeRows<T extends {id:string}>(local:T[],remote:T[],base:T[] = []) {
+function mergeRows<T extends {id:string}>(local:T[],remote:T[],base:T[] = [],prefer?:"local"|"cloud") {
   const rows:T[] = [];
   for (const id of new Set([...local,...remote].map(r=>r.id))) {
     const a = local.find(r=>r.id===id), b = remote.find(r=>r.id===id), old = base.find(r=>r.id===id);
-    if (!same(a,b) && !same(a,old) && !same(b,old)) throw new Error("两台设备修改了同一条记录，已暂停合并，请先导出备份");
-    const row = same(a,old) ? b : a;
+    const conflict=!same(a,b) && !same(a,old) && !same(b,old);
+    if (conflict && !prefer) throw new Error("两台设备修改了同一条记录，已暂停合并，请先导出备份");
+    const row = conflict ? (prefer==="local" ? a : b) : same(a,old) ? b : a;
     if (row) rows.push(row);
   }
   return rows;
 }
 
-function mergeSavedData(a: SavedData,b: SavedData,base?: SavedData) {
+function mergeSavedData(a: SavedData,b: SavedData,base?: SavedData,prefer?:"local"|"cloud") {
   const strip = (item:StockItem):StockItem => ({...item,useCount:0,status:item.exhausted?"active":item.status,exhausted:undefined});
-  const records = mergeRows(a.records,b.records,base?.records);
-  const items = mergeRows(a.items.map(strip),b.items.map(strip),base?.items.map(strip));
-  return recount({items,records,bills:mergeRows(a.bills,b.bills,base?.bills)});
+  const records = mergeRows(a.records,b.records,base?.records,prefer);
+  const items = mergeRows(a.items.map(strip),b.items.map(strip),base?.items.map(strip),prefer);
+  return recount({items,records,bills:mergeRows(a.bills,b.bills,base?.bills,prefer)});
 }
 
 // Allocate differences of rounded cumulative amounts so the final cent balances.
@@ -179,19 +180,23 @@ function portion(amount:number,total:number,start:number,count=1) {
 
 function recordCosts(book:SavedData) {
   const used = new Map<string,number>();
-  const costs = new Map<string,{amount:number;pending:number}>();
+  const costs = new Map<string,{amount:number;pending:number;estimate:number;parts:Record<string,number>}>();
   for (const r of [...book.records].sort((a,b)=>Date.parse(a.date)-Date.parse(b.date)||a.id.localeCompare(b.id))) {
-    let amount=0, pending=0;
+    let amount=r.expense?.amount ?? 0, pending=0;
+    let estimate=0;
+    const parts:Record<string,number>={};
     for (const id of r.itemIds) {
       const item=book.items.find(i=>i.id===id);
       if (!item) continue;
       const total=item.totalUses || (item.status==="finished" ? item.useCount : 0);
       const start=used.get(id) ?? 0, count=units(r,id);
-      if (total) amount+=portion(item.amount,total,start,count);
-      else pending++;
+      const value=portion(item.amount,total || Math.max(item.useCount,count),start,count);
+      parts[id]=value;
+      if(total) amount+=value;
+      else {pending++;estimate+=value;}
       used.set(id,start+count);
     }
-    costs.set(r.id,{amount,pending});
+    costs.set(r.id,{amount,pending,estimate,parts});
   }
   return costs;
 }
@@ -287,10 +292,6 @@ function monthKey(value: string | Date) {
   return dateKey(value).slice(0, 7);
 }
 
-function monthLabel(value: string) {
-  const [year, month] = value.split("-");
-  return `${year}年${Number(month)}月`;
-}
 
 function shortMoney(value: number) {
   return `¥${value.toFixed(2).replace(/\.00$/, "")}`;
@@ -323,7 +324,7 @@ function shelfSpec(spec = "") {
 }
 
 function canRecordUse(item: StockItem) {
-  return !item.totalUses || item.useCount < item.totalUses;
+  return item.status==="active" && (!item.totalUses || item.useCount < item.totalUses);
 }
 
 function parseOrderScreenshot(text: string) {
@@ -380,8 +381,79 @@ function parseOrderScreenshot(text: string) {
   return candidates;
 }
 
+type Snapshot={time:number;label:string;book:SavedData;deleted?:{kind:"items"|"records"|"bills";id:string}};
+function recover(book:SavedData,entry:Snapshot) {
+  if(!entry.deleted) return recount(entry.book);
+  const {kind,id}=entry.deleted;
+  if(book[kind].some(x=>x.id===id)) throw Error("这项内容已存在");
+  const before=entry.book;
+  if(kind==="bills") return {...book,bills:[...book.bills,...before.bills.filter(x=>x.id===id)]};
+  if(kind==="records") return recount({...book,records:[...book.records,...before.records.filter(x=>x.id===id)]});
+  const item=before.items.find(i=>i.id===id)!;
+  const records=[...book.records];
+  for(const r of before.records.filter(r=>r.itemIds.includes(id))){
+    const index=records.findIndex(x=>x.id===r.id);
+    if(index<0) records.push({...r,itemIds:[id],quantities:{[id]:units(r,id)}});
+    else {
+      const now=records[index];
+      records[index]={...now,itemIds:[...now.itemIds,id],quantities:{...now.quantities,[id]:units(r,id)}};
+    }
+  }
+  return recount({...book,items:[item,...book.items],records});
+}
+
+function monthStats(book:SavedData,costs:ReturnType<typeof recordCosts>,month:Date,day:string,limit=31){
+  const prefix=monthKey(month);
+  const days=Math.min(limit,new Date(month.getFullYear(),month.getMonth()+1,0).getDate(),prefix===day.slice(0,7)?Number(day.slice(-2)):prefix>day.slice(0,7)?0:31);
+  const end=prefix+"-"+String(days).padStart(2,"0");
+  const includes=(s:string)=>dateKey(s).startsWith(prefix)&&dateKey(s)<=end;
+  const categories:Record<string,number>={食材:0,日用:0,其他:0,居家:0};
+  let paid=0,estimate=0;
+  for(const i of book.items) if(includes(i.createdAt)) paid+=i.amount;
+  for(const r of book.records) if(includes(r.date)){
+    const cost=costs.get(r.id)!;
+    if(r.expense){
+      paid+=r.expense.amount;
+      const group=r.expense.category;
+      categories[group]=(categories[group]??0)+r.expense.amount;
+      continue;
+    }
+    estimate+=cost.estimate;
+    for(const id of r.itemIds){
+      const item=book.items.find(i=>i.id===id);
+      if(item) categories[item.category]+=cost.parts[id]||0;
+    }
+  }
+  for(const b of book.bills){
+    if(includes(b.date)) paid+=b.amount;
+    for(let i=1;i<=days;i++) categories.居家+=billCost(b,prefix+"-"+String(i).padStart(2,"0"));
+  }
+  const total=Object.values(categories).reduce((x,y)=>x+y,0);
+  return {paid,total,estimate,days,categories};
+}
+
+function conflictLabels(local:SavedData,cloud:SavedData,base?:SavedData){
+  const lines:string[]=[];
+  for(const kind of ["items","records","bills"] as const){
+    const describe=(book:SavedData,id:string)=>{
+      const row=book[kind].find(x=>x.id===id);
+      if(!row)return "已删除";
+      if("expense" in row && row.expense)return [row.date,row.title,row.expense.category,money(row.expense.amount)].join(" · ");
+      if("itemIds" in row)return [row.date,row.title,...row.itemIds.map(k=>(book.items.find(x=>x.id===k)?.name||"物品")+" × "+units(row,k))].join(" · ");
+      if("createdAt" in row)return [row.name,money(row.amount),row.category,row.createdAt,row.totalUses||"不限",row.unit,row.status==="active"?"在用":"已用完"].join(" · ");
+      return [row.name,money(row.amount),row.date,row.startDate,row.endDate,row.remainingBalance,row.balanceDate].filter(x=>x!=null).join(" · ");
+    };
+    for(const id of new Set([...local[kind],...cloud[kind]].map(x=>x.id))){
+      const a=describe(local,id),b=describe(cloud,id),old=base&&describe(base,id);
+      if(a!==b && a!==old && b!==old) lines.push("本机 "+a+"\n云端 "+b);
+    }
+  }
+  return lines.join("\n\n");
+}
+
+
 export default function Home() {
-  const [data, setData] = useState<SavedData>(initialData);
+  const [data, replaceData] = useState<SavedData>(initialData);
   const [ready, setReady] = useState(false);
   const [view, setView] = useState<View>("today");
   const [ledgerTab, setLedgerTab] = useState<LedgerTab>("records");
@@ -432,7 +504,9 @@ export default function Home() {
   const [finishIds, setFinishIds] = useState<string[]>([]);
   const [editingRecordId, setEditingRecordId] = useState<string | null>(null);
   const [recentRange, setRecentRange] = useState<RecentRange>("today");
-  const [recentMonth, setRecentMonth] = useState(() => monthKey(new Date()));
+  const [expenseAmount,setExpenseAmount]=useState("");
+  const [expenseCategory,setExpenseCategory]=useState("餐饮");
+  const [expenseNote,setExpenseNote]=useState("");
   const [billName, setBillName] = useState("");
   const [billAmount, setBillAmount] = useState("");
   const [billMode, setBillMode] = useState<BillMode>("postpaid");
@@ -465,22 +539,114 @@ export default function Home() {
   const latest=useRef(data);
   const baselineKey=(session:SyncSession)=>SYNC_SESSION_KEY+"-base-"+session.accountId;
 
+  const [query,search]=useState("");
+  const [category,filterBy]=useState("全部");
+  const [order,sortBy]=useState("最近添加");
+  const [editingItem,editId]=useState<string|null>(null);
+  const [spec,setSpec]=useState("");
+  const [undo,setUndo]=useState<{before:SavedData;after:SavedData;label:string}|null>(null);
+  const [history,setHistory]=useState<Snapshot[]>([]);
+  const [warning,warn]=useState("");
+  const [lastSync,setLastSync]=useState("");
+  const [conflict,setConflict]=useState<{version:number;session:SyncSession;first:boolean;summary:string;original:SavedData}|null>(null);
+  const [locked,lock]=useState(false);
+  const [pin,setPin]=useState("");
+  const [repeatPin,repeat]=useState("");
+  const [pinError,pinMsg]=useState("");
+  const [hasLock,hasPin]=useState(false);
+  const pinKey="jixu-device-pin";
+  const scope=bookKey(syncSession);
+  function remember(book:SavedData,label:string,deleted?:Snapshot["deleted"],target=scope){
+    const key=target+"-history";
+    try{
+      const old:Snapshot[]=JSON.parse(localStorage.getItem(key)||"[]");
+      const list=[{time:Date.now(),label,book,deleted},...old];
+      const next=[...list.filter(x=>x.deleted).slice(0,10),...list.filter(x=>!x.deleted).slice(0,10)].sort((x,y)=>y.time-x.time);
+      // Leave space for the current book and the next synchronization baseline.
+      const limit=Math.max(500000,JSON.stringify(book).length);
+      while(next.length>1 && JSON.stringify(next).length>limit)next.pop();
+      localStorage.setItem(key,JSON.stringify(next));
+      if(target===scope)setHistory(next);
+    }catch{warn("本机备份空间不足，请及时导出加密账本");}
+  }
+  function setData(change:SavedData|((b:SavedData)=>SavedData),label="账本已更新",deleted?:Snapshot["deleted"]){
+    const next=typeof change==="function"?change(data):change;
+    if(same(next,data))return;
+    remember(data,label,deleted);
+    setUndo({before:data,after:next,label});
+    latest.current=next;
+    setBulkSelectedIds(ids=>ids.filter(id=>next.items.some(i=>i.id===id && canRecordUse(i))));
+    replaceData(next);
+  }
+  useEffect(()=>{
+    setUndo(null);
+    try{
+      setLastSync(localStorage.getItem(scope+"-time")||"");
+      setHistory(JSON.parse(localStorage.getItem(scope+"-history")||"[]"));
+    }catch{warn("无法读取本机历史版本");}
+  },[scope]);
+  useEffect(()=>{
+    if(!undo)return;
+    const timer=setTimeout(()=>setUndo(null),6000);
+    return ()=>clearTimeout(timer);
+  },[undo]);
+  function restore(entry:Snapshot){
+    if(!window.confirm(entry.deleted?"恢复这项内容并重新分摊？":"用这个版本恢复整份账本？当前版本将备份，修改会参与同步。"))return;
+    try{
+      setData(recover(data,entry),"已恢复");
+      setPanel(null);
+    }catch(e){window.alert((e as Error).message);}
+  }
+  async function pinDigest(value:string,salt:string){
+    const enc=new TextEncoder();
+    const key=await crypto.subtle.importKey("raw",enc.encode(value),"PBKDF2",false,["deriveBits"]);
+    return bytesToBase64(new Uint8Array(await crypto.subtle.deriveBits({name:"PBKDF2",hash:"SHA-256",salt:enc.encode(salt),iterations:220000},key,256)));
+  }
+  async function submitPin(event:FormEvent){
+    event.preventDefault();
+    const stored=localStorage.getItem(pinKey);
+    if(!/^\d{4}$/.test(pin))return pinMsg("请输入 4 位数字");
+    if(stored){
+      const {salt,digest}=JSON.parse(stored);
+      if(await pinDigest(pin,salt)!==digest)return pinMsg("隐私码不正确");
+      if(locked)lock(false);
+      else {localStorage.removeItem(pinKey);hasPin(false);}
+    }else{
+      if(locked)return window.location.reload();
+      if(pin!==repeatPin)return pinMsg("两次输入不一致");
+      const salt=crypto.randomUUID();
+      localStorage.setItem(pinKey,JSON.stringify({salt,digest:await pinDigest(pin,salt)}));
+      hasPin(true);
+    }
+    setPin("");repeat("");pinMsg("");
+  }
+  useEffect(()=>{
+    const hide=()=>{
+      if(document.hidden && localStorage.getItem(pinKey)){
+        lock(true);setPin("");repeat("");pinMsg("");
+      }
+    };
+    document.addEventListener("visibilitychange",hide);
+    return ()=>document.removeEventListener("visibilitychange",hide);
+  },[]);
+
   useEffect(()=>{
     try {
       const existing=localStorage.getItem(SYNC_SESSION_KEY);
       const active:SyncSession|null=existing?JSON.parse(existing):null;
+      hasPin(!!localStorage.getItem(pinKey));lock(!!localStorage.getItem(pinKey));
       migrateBook(localStorage,active);
       const raw=localStorage.getItem(bookKey(active));
       if(raw) {
         const saved=JSON.parse(raw) as SavedData;
         if(![saved.items,saved.records,saved.bills].every(Array.isArray)) throw Error();
-        setData(saved);
+        replaceData(saved);
       }
       syncSessionRef.current=active;
       setSyncSession(active);
       setReady(true);
       const changed=(event:StorageEvent)=>{
-        if(event.key===SYNC_SESSION_KEY || event.key===null){
+        if(event.key===pinKey || event.key===SYNC_SESSION_KEY || event.key===null){
           syncSessionRef.current=null;
           window.location.reload();
         }
@@ -522,7 +688,7 @@ export default function Home() {
     } finally {clearTimeout(timer);}
   }
 
-  async function synchronize(session:SyncSession,first=false) {
+  async function synchronize(session:SyncSession,first=false,choice?:"local"|"cloud") {
     if(syncing.current || !ready) return;
     syncing.current=true;
     const original=latest.current;
@@ -546,7 +712,22 @@ export default function Home() {
       const target=bookKey(session);
       const saved=first && cloud ? localStorage.getItem(target) : null;
       const local:SavedData=first && cloud ? (saved ? JSON.parse(saved) : cloud) : original;
-      const next=cloud ? (same(local,base) ? cloud : same(cloud,base) || same(local,cloud) ? local : mergeSavedData(local,cloud,base??undefined)) : local;
+      let next:SavedData;
+      try{
+        if(choice && (remote?.version!==conflict?.version || original!==conflict?.original)) throw Error("账目有更新，请重新核对");
+        next=cloud ? (same(local,base) ? cloud : same(cloud,base) || same(local,cloud) ? local : mergeSavedData(local,cloud,base??undefined,choice)) : local;
+      }catch(e){
+        if(cloud && remote){
+          const problem=(e as Error).message;
+          if(choice && original===conflict?.original && remote.version===conflict.version){
+            throw Error(problem+"。请先修正数量或恢复关联物品，再同步。");
+          }
+          setConflict({version:remote.version,session,first,original,summary:conflictLabels(local,cloud,base??undefined)||problem});
+          throw Error("同步冲突，请选择保留的版本");
+        }
+        throw e;
+      }
+      if(choice && cloud) remember(cloud,"解决冲突前的云端版本",undefined,target);
       if(!same(next,cloud)) {
         const encrypted=await encryptSyncData(next,session);
         if(!valid()) return;
@@ -560,7 +741,7 @@ export default function Home() {
         if(same(next,local)) localStorage.setItem(key,JSON.stringify(next));
         throw Error("本机账目已变化，请重新同步");
       }
-      if(!same(next,local)) localStorage.setItem(target+"-before-sync",JSON.stringify(local));
+      if(!same(next,local)) remember(local,"同步前",undefined,target);
       localStorage.setItem(target,JSON.stringify(next));
       localStorage.setItem(key,JSON.stringify(next));
       if(first){
@@ -571,7 +752,14 @@ export default function Home() {
         setSyncPassword("");
         setPanel(null);
       }
-      if(!same(next,original)) setData(next);
+      if(!same(next,original)){
+        replaceData(next);
+        setBulkSelectedIds(ids=>ids.filter(id=>next.items.some(i=>i.id===id && canRecordUse(i))));
+      }
+      const stamp=new Date().toLocaleString("zh-CN");
+      localStorage.setItem(target+"-time",stamp);
+      setLastSync(stamp);
+      setConflict(null);
       setSyncStatus("synced");
       setSyncMessage("上次核对 "+new Date().toLocaleTimeString("zh-CN"));
     } catch(error) {
@@ -582,7 +770,7 @@ export default function Home() {
   }
 
   useEffect(()=>{
-    if(!ready || !syncSession) return;
+    if(!ready || !syncSession || (conflict && conflict.original===data) || locked) return;
     const retry=()=>{if(!document.hidden) void synchronize(syncSession);};
     const timer=setTimeout(retry,650);
     const interval=setInterval(retry,30000);
@@ -593,7 +781,7 @@ export default function Home() {
       window.removeEventListener("online",retry);
       document.removeEventListener("visibilitychange",retry);
     };
-  },[ready,syncSession,data]);
+  },[ready,syncSession,data,conflict,locked]);
 
   async function transfer(file?:File) {
     if(filePassword.length<8) return window.alert("文件密码至少 8 位");
@@ -620,6 +808,14 @@ export default function Home() {
   }
 
   const activeItems = useMemo(() => data.items.filter((item) => item.status === "active"), [data.items]);
+  const shownItems=useMemo(()=>{
+    const used=new Map<string,number>();
+    for(const r of data.records)for(const id of r.itemIds)used.set(id,Math.max(used.get(id)||0,Date.parse(r.date)));
+    const left=(i:StockItem)=>i.totalUses?1-i.useCount/i.totalUses:2;
+    return (category==="已用完"?data.items.filter(i=>i.status==="finished"):activeItems)
+      .filter(i=>(["全部","已用完"].includes(category)||i.category===category)&&i.name.toLowerCase().includes(query.trim().toLowerCase()))
+      .sort((a,b)=>order==="最近使用"?(used.get(b.id)||0)-(used.get(a.id)||0):order==="即将用完"?left(a)-left(b):b.createdAt.localeCompare(a.createdAt));
+  },[data,activeItems,category,query,order]);
   const finishedItems = useMemo(() => data.items.filter((item) => item.status === "finished"), [data.items]);
   const recordChoiceItems = useMemo(
     () => editingRecordId
@@ -627,22 +823,14 @@ export default function Home() {
       : activeItems.filter(canRecordUse),
     [activeItems, data.items, editingRecordId, selectedIds],
   );
-  const availableRecordMonths = useMemo(() => {
-    const months = new Set(data.records.map((record) => monthKey(record.date)).filter(Boolean));
-    const cursor = new Date();
-    cursor.setDate(1);
-    for (let index = 0; index < 12; index += 1) {
-      months.add(monthKey(cursor));
-      cursor.setMonth(cursor.getMonth() - 1);
-    }
-    return Array.from(months).sort((a, b) => b.localeCompare(a));
-  }, [data.records]);
+
   const recentRecords = useMemo(() => {
     const currentDay = day;
     const currentMonth = monthKey(currentDay);
     const weekDate = dateFromKey(currentDay);
     const weekStart = shiftDate(currentDay, -((weekDate.getDay() + 6) % 7));
     const previousDate = dateFromKey(currentDay);
+    previousDate.setDate(1);
     previousDate.setDate(1);
     previousDate.setMonth(previousDate.getMonth() - 1);
     const previousMonth = monthKey(previousDate);
@@ -653,25 +841,27 @@ export default function Home() {
       if (recentRange === "today") return recordDate === currentDay;
       if (recentRange === "week") return recordDate >= weekStart && recordDate <= currentDay;
       if (recentRange === "month") return recordMonth === currentMonth;
-      if (recentRange === "previous") return recordMonth === previousMonth;
-      return recordMonth === recentMonth;
+      return recordMonth === previousMonth;
     });
-  }, [data.records, recentMonth, recentRange, day]);
-  const settledValue = finishedItems.reduce((sum, item) => sum + item.amount, 0);
+  }, [data.records, recentRange, day]);
+
   const dailyBills = data.bills.reduce((sum,bill)=>sum+billCost(bill,day),0);
   const costs = useMemo(()=>recordCosts(data),[data]);
-
+  const monthly=useMemo(()=>monthStats(data,costs,calendarMonth,day),[data,costs,calendarMonth,day]);
+  const previous=useMemo(()=>monthStats(data,costs,new Date(calendarMonth.getFullYear(),calendarMonth.getMonth()-1,1),day,monthKey(calendarMonth)===monthKey(day)?monthly.days:31),[data,costs,calendarMonth,day,monthly]);
   const calendarTotals = useMemo(() => {
-    const totals: Record<string, { allocated: number; paid: number; pending: number }> = {};
-    const ensure = (key: string) => totals[key] ?? (totals[key] = { allocated: 0, paid: 0, pending: 0 });
+    const totals: Record<string, { estimate:number; allocated: number; paid: number; pending: number }> = {};
+    const ensure = (key: string) => totals[key] ?? (totals[key] = { estimate:0, allocated: 0, paid: 0, pending: 0 });
 
     data.items.forEach((item) => { ensure(dateKey(item.createdAt)).paid += item.amount; });
 
     data.records.forEach((record) => {
       const day = ensure(dateKey(record.date));
       const cost=costs.get(record.id)!;
-      day.allocated+=cost.amount;
-      day.pending+=cost.pending;
+      day.allocated+=cost.amount+cost.estimate;
+      if(record.expense) day.paid+=record.expense.amount;
+      day.estimate+=cost.estimate;
+
     });
 
     data.bills.forEach((bill) => {
@@ -693,10 +883,11 @@ export default function Home() {
 
     return totals;
   }, [data,costs]);
-  const current=calendarTotals[day] ?? {allocated:0,paid:0,pending:0};
+  const current=calendarTotals[day] ?? {estimate:0,allocated:0,paid:0,pending:0};
   const monthDays=Object.entries(calendarTotals).filter(([key])=>key.startsWith(day.slice(0,7)) && key<=day);
   const monthCost=monthDays.reduce((sum,[,row])=>sum+row.allocated,0);
   const monthPending=monthDays.reduce((sum,[,row])=>sum+row.pending,0);
+  const monthEstimate=monthDays.reduce((sum,[,row])=>sum+row.estimate,0);
 
   const calendarCells = useMemo(() => {
     const first = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth(), 1);
@@ -705,12 +896,41 @@ export default function Home() {
     return [...Array.from({ length: leading }, () => null), ...Array.from({ length: days }, (_, index) => dateKey(new Date(calendarMonth.getFullYear(), calendarMonth.getMonth(), index + 1)))];
   }, [calendarMonth]);
 
-  const selectedTotals = calendarTotals[selectedDate] ?? { allocated: 0, paid: 0, pending: 0 };
+  const selectedTotals = calendarTotals[selectedDate] ?? { estimate:0, allocated: 0, paid: 0, pending: 0 };
   const selectedRecords = data.records.filter((record) => dateKey(record.date) === selectedDate);
+  const selectedExpenses=selectedRecords.filter(r=>r.expense);
+
+  function openExpense(record?:UseRecord){
+    setEditingRecordId(record?.id??null);
+    setExpenseAmount(record?.expense?String(record.expense.amount):"");
+    setExpenseCategory(record?.expense?.category??"餐饮");
+    setExpenseNote(record?.title??"");
+    setRecordDateTime(localDateTimeInputValue(record?new Date(record.date):new Date()));
+    setPanel("expense");
+  }
+
+  function saveExpense(event:FormEvent){
+    event.preventDefault();
+    const amount=Number(expenseAmount);
+    const date=new Date(recordDateTime);
+    if(!Number.isFinite(amount)||amount<=0||!Number.isFinite(date.getTime()))return;
+    if(editingRecordId&&!data.records.some(r=>r.id===editingRecordId&&r.expense))
+      return window.alert("支出已变更，请重新打开");
+    const record:UseRecord={id:editingRecordId??crypto.randomUUID(),date:date.toISOString(),
+      title:expenseNote.trim(),itemIds:[],expense:{category:expenseCategory,amount}};
+    setData({...data,records:[record,...data.records.filter(r=>r.id!==record.id)]},editingRecordId?"已修改支出":"已记支出 "+money(amount));
+    setPanel(null);setEditingRecordId(null);
+    if(view==="ledger" || dateKey(date)!==today()){
+      setCalendarMonth(new Date(date.getFullYear(),date.getMonth(),1));
+      setSelectedDate(dateKey(date));setLedgerTab("records");navigate("ledger");
+    }else setRecentRange("today");
+  }
   const selectedPurchases = data.items.filter((item) => dateKey(item.createdAt) === selectedDate);
   const selectedBills = data.bills.filter((bill) => dateKey(bill.date) === selectedDate);
 
   function openPanel(nextPanel: Exclude<Panel, null>) {
+    if(nextPanel==="item")fillItem();
+    if(nextPanel==="sync"){setPin("");repeat("");pinMsg("");}
     if (nextPanel === "record") {
       setDraft({});
       setEditingRecordId(null);
@@ -880,12 +1100,14 @@ export default function Home() {
       status: "active",
       createdAt: importDate,
     }));
-    setData((current) => ({ ...current, items: [...importedItems, ...current.items] }));
+    setData((current) => ({ ...current, items: [...importedItems, ...current.items] }),"已导入订单");
+    filterBy("全部");search("");
     setPanel(null);
     setView("items");
   }
 
   function editRecord(record: UseRecord) {
+    if(record.expense)return openExpense(record);
     const recordDate = new Date(record.date);
     setDraft(record.quantities ?? {});
     setEditingRecordId(record.id);
@@ -896,6 +1118,30 @@ export default function Home() {
     setPanel("record");
   }
 
+  function fillItem(item?:StockItem){
+    editId(item?.id??null);
+    setItemName(item?.name??"");setSpec(item?.spec??"");
+    setItemAmount(item?String(item.amount):"");setItemCategory(item?.category??"食材");
+    setItemDate(item?dateKey(item.createdAt):today());setItemUsePlan(item?.totalUses?"known":"unknown");
+    setItemTotalUses(item?.totalUses?String(item.totalUses):"");setUnit(item?.unit||"次");
+    setPanel("item");
+  }
+  function reopen(item:StockItem){
+    if(item.totalUses && item.useCount>=item.totalUses){
+      fillItem(item);
+      window.alert("请调高总数量，或切换为不确定次数后保存。");
+      return;
+    }
+    setData({...data,items:data.items.map(i=>i.id===item.id?{...i,status:"active",finishedAt:undefined,exhausted:false}:i)},"已恢复使用");
+    filterBy("全部");setView("items");
+  }
+  function removeUsage(id:string){
+    const r=data.records.find(x=>x.id===id);
+    if(!r || !window.confirm(r.expense?"删除这笔支出？":"删除这次使用并重新计算分摊？"))return;
+    const names=r.expense?(r.title||r.expense.category):r.itemIds.map(k=>itemById(k)?.name).join("、");
+    setData(recount({...data,records:data.records.filter(x=>x.id!==id)}),"删除记录 · "+names,{kind:"records",id});
+    setEditingRecordId(null);setPanel(null);
+  }
   function addItem(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const amount = Number(itemAmount);
@@ -912,7 +1158,18 @@ export default function Home() {
       status: "active",
       createdAt: itemDate,
     };
-    setData((current) => ({ ...current, items: [next, ...current.items] }));
+    const old=data.items.find(i=>i.id===editingItem);
+    if(editingItem && !old)return window.alert("物品已经变更，请重新打开");
+    if(old && !totalUses && old.totalUses && data.records.some(r=>r.itemIds.includes(old.id)&&units(r,old.id)>1))
+      return window.alert("已有多份使用记录，请保留按数量分摊并增加总数");
+    if(old && totalUses && totalUses<old.useCount)return window.alert("总数量不能小于已用数量");
+    next.spec=spec.trim();
+    if(old){
+      const updated={...next,id:old.id,useCount:old.useCount,source:old.source,
+        ...(!old.totalUses && !totalUses && old.status==="finished"?{status:old.status,finishedAt:old.finishedAt}:{})};
+      setData(recount({...data,items:data.items.map(i=>i.id===old.id?updated:i)}),"已修改物品");
+    }else setData({...data,items:[next,...data.items]},"已添加物品");
+    editId(null);filterBy("全部");search("");setAmounts({});
     setUnit('次');
     setItemName("");
     setItemAmount("");
@@ -953,7 +1210,7 @@ export default function Home() {
         item.status="finished";
         item.finishedAt=date;
       }
-      setData(next);
+      setData(next,edit?"已修改记录":"已记录使用");
       setAmounts(prev=>Object.fromEntries(Object.entries(prev).filter(([id])=>!ids.includes(id))));
       return true;
     } catch(error) {window.alert((error as Error).message);return false;}
@@ -1044,15 +1301,15 @@ export default function Home() {
       items: current.items.filter((value) => value.id !== id),
       records: current.records
         .map((record) => ({ ...record, itemIds: record.itemIds.filter((itemId) => itemId !== id) }))
-        .filter((record) => record.itemIds.length > 0),
-    }));
+        .filter((record) => record.expense || record.itemIds.length > 0),
+    }),"删除物品 · "+item.name,{kind:"items",id});
     setBulkSelectedIds((current) => current.filter((value) => value !== id));
   }
 
   function deleteBill(id: string) {
     const bill = data.bills.find((value) => value.id === id);
     if (!bill || !window.confirm(`确定删除“${bill.name}”吗？`)) return;
-    setData((current) => ({ ...current, bills: current.bills.filter((value) => value.id !== id) }));
+    setData((current) => ({ ...current, bills: current.bills.filter((value) => value.id !== id) }),"删除账单 · "+bill.name,{kind:"bills",id});
   }
 
   function editBill(bill: UtilityBill) {
@@ -1117,6 +1374,14 @@ export default function Home() {
     setSelectedDate(isCurrentMonth ? today() : dateKey(next));
   }
 
+  const pinForm=<form className="pin-box" onSubmit={submitPin}>
+    <input type="password" aria-label="四位隐私码" inputMode="numeric" autoComplete="off" maxLength={4} value={pin} onChange={e=>setPin(e.target.value.replace(/\D/g,""))} placeholder={hasLock?"输入四位隐私码":"设置四位隐私码"} required/>
+    {!hasLock && <input type="password" aria-label="确认隐私码" inputMode="numeric" autoComplete="off" maxLength={4} value={repeatPin} onChange={e=>repeat(e.target.value.replace(/\D/g,""))} placeholder="再输入一次" required/>}
+    {pinError && <small role="alert">{pinError}</small>}
+    <button className="submit-button">{locked?"解锁":hasLock?"关闭隐私锁":"开启隐私锁"}</button>
+  </form>;
+  if(!ready)return <main aria-busy="true">几许</main>;
+  if(locked)return <main className="lock-view"><section className="surface-card"><h1>几许</h1>{pinForm}</section></main>;
   return (
     <main className="app-shell">
       <aside className="sidebar">
@@ -1154,47 +1419,47 @@ export default function Home() {
           {view === "today" && (
             <div className="today-view">
               <section className="quick-record-card">
-                <button type="button" onClick={() => openPanel("record")}><span>✓</span>记录本次使用</button>
+                <section className="daily-buttons">
+                  <button type="button" onClick={()=>openExpense()}><span>＋</span>记支出</button>
+                  <button type="button" onClick={() => openPanel("record")}><span>✓</span>记录使用</button>
+                </section>
                 <div><strong>{activeItems.length}</strong><span>样正在使用</span></div>
               </section>
 
               <section className="metric-grid" aria-label="记账概况">
-                <article><span>今日分摊</span><strong>{money(current.allocated)}</strong><small>{current.pending?current.pending+" 项待结算":"含居家费用 "+money(dailyBills)}</small></article>
+                <article><span>今日预估</span><strong>{money(current.allocated)}</strong><small>已确定 {money(current.allocated-current.estimate)}{current.pending?" · 待补账单":""}</small></article>
                 <article><span>今日实付</span><strong>{money(current.paid)}</strong><small>{day.slice(5).replace("-"," 月 ")} 日</small></article>
-                <article><span>本月分摊</span><strong>{money(monthCost)}</strong><small>{monthPending?monthPending+" 项待结算":"截至今天"}</small></article>
+                <article><span>本月花费</span><strong>{money(monthCost)}</strong><small>{monthEstimate?"含预估 "+money(monthEstimate):"已确定"}{monthPending?" · 待补账单":""}</small></article>
               </section>
 
               <section className="surface-card usage-card">
                 <div className="card-heading">
-                  <div><span>每次使用都会留在这里</span><h3>最近使用</h3></div>
+                  <div><h3>最近记录</h3></div>
                   <button type="button" onClick={() => { setLedgerTab("records"); navigate("ledger"); }}>查看全部</button>
                 </div>
-                <div className="record-filters" aria-label="使用记录日期范围">
+                <div className="record-filters" aria-label="记录日期范围">
                   <div role="group" aria-label="快捷日期范围">
                     <button className={recentRange === "today" ? "active" : ""} type="button" onClick={() => setRecentRange("today")}>今日</button>
                     <button className={recentRange === "week" ? "active" : ""} type="button" onClick={() => setRecentRange("week")}>本周</button>
                     <button className={recentRange === "month" ? "active" : ""} type="button" onClick={() => setRecentRange("month")}>本月</button>
                     <button className={recentRange === "previous" ? "active" : ""} type="button" onClick={() => setRecentRange("previous")}>上月</button>
                   </div>
-                  <select aria-label="选择月份" value={recentRange === "custom" ? recentMonth : ""} onChange={(event) => { if (event.target.value) { setRecentMonth(event.target.value); setRecentRange("custom"); } }}>
-                    <option value="">选择月份</option>
-                    {availableRecordMonths.map((month) => <option value={month} key={month}>{monthLabel(month)}</option>)}
-                  </select>
+
                 </div>
                 <div className="usage-list">
                   {recentRecords.slice(0, 6).map((record) => {
                     const recordItems = record.itemIds.map((id) => itemById(id)).filter((item): item is StockItem => Boolean(item));
-                    const {amount,pending}=costs.get(record.id)!;
-                    const usageText=recordItems.map(item=>item.totalUses ? item.name+" × "+units(record,item.id)+(item.unit||"次") : item.name+" · 累计 "+item.useCount+" 次").join("、");
+                    const {amount,pending,estimate}=costs.get(record.id)!;
+                    const usageText=record.expense ? [record.expense.category,record.title].filter(Boolean).join(" · ") : recordItems.map(item=>item.totalUses ? item.name+" × "+units(record,item.id)+(item.unit||"次") : item.name+" · 累计 "+item.useCount+" 次").join("、");
                     return (
                       <article key={record.id}>
                         <time><b>{recordDay(record.date)}</b><span>{recordTime(record.date)}</span></time>
-                        <div><h4>{usageText}</h4><p>{pending?(amount?money(amount)+" + 待结算":"待结算"):money(amount)}</p></div>
+                        <div><h4>{usageText}</h4><p>{pending?"预估 "+money(amount+estimate):money(amount)}</p></div>
                         <div className="usage-row-actions"><button type="button" onClick={() => editRecord(record)}>编辑</button></div>
                       </article>
                     );
                   })}
-                  {recentRecords.length === 0 && <div className="usage-empty">这个时间段还没有使用记录</div>}
+                  {recentRecords.length === 0 && <div className="usage-empty">这个时间段还没有记录</div>}
                 </div>
               </section>
             </div>
@@ -1203,12 +1468,17 @@ export default function Home() {
           {view === "items" && (
             <div className="items-view">
               <div className="inventory-toolbar">
-                {bulkSelectedIds.length > 0 && <button className="bulk-submit" type="button" onClick={submitBulkUse}>✓ 提交使用（{bulkSelectedIds.length}）</button>}
+
                 <button type="button" onClick={() => openPanel("import")}><span>▣</span> 导入订单截图</button>
                 <button type="button" onClick={() => openPanel("item")}><span>＋</span> 添加物品</button>
               </div>
+              <div className="shelf-filter">
+                <input type="search" value={query} onChange={e=>search(e.target.value)} placeholder="搜索物品" aria-label="搜索物品"/>
+                <select aria-label="物品排序" value={order} onChange={e=>sortBy(e.target.value)}>{["最近添加","最近使用","即将用完"].map(x=><option key={x}>{x}</option>)}</select>
+                <div>{["全部","食材","日用","其他","已用完"].map(x=><button key={x} aria-pressed={category===x} onClick={()=>filterBy(x)}>{x}</button>)}</div>
+              </div>
               <div className="inventory-grid">
-                {activeItems.map((item) => (
+                {shownItems.map((item) => (
                   <article className="inventory-card shelf-card" key={item.id}>
                     <div className="shelf-tools">
                     <button className="bulk-check" type="button" aria-label={`选择${item.name}`} aria-pressed={bulkSelectedIds.includes(item.id)} disabled={!canRecordUse(item)} onClick={() => toggleBulkSelected(item.id)}>
@@ -1223,23 +1493,26 @@ export default function Home() {
                         </summary>
                         <div>
                           {item.source && <small>{item.source}</small>}
-                          <button type="button" onClick={() => changeTotalUses(item.id)}>{item.totalUses ? "修改总次数" : "设置总次数"}</button>
-                          <button type="button" onClick={() => finishItem(item.id)}>用完结算</button>
+                          <button type="button" onClick={()=>fillItem(item)}>编辑物品</button>
+                          {item.status==="active" && <><button type="button" onClick={() => changeTotalUses(item.id)}>{item.totalUses ? "修改总次数" : "设置总次数"}</button>
+                          <button type="button" onClick={() => finishItem(item.id)}>用完结算</button></>}
                           <button className="delete-action" type="button" onClick={() => deleteItem(item.id)}>删除物品</button>
                         </div>
                       </details>
                     </div>
                     <h3>{item.name}</h3>
                     <strong>{money(item.amount)}</strong>
-                    {Boolean(item.totalUses || item.useCount > 0) && <small>{item.totalUses ? "" : "预计 "}{money(item.amount/(item.totalUses || item.useCount))} / {item.unit || "次"}</small>}
+                    {Boolean(item.totalUses || item.useCount > 0) && <small>{item.totalUses || item.status==="finished" ? "" : "预计 "}{money(item.amount/(item.totalUses || item.useCount))} / {item.unit || "次"}</small>}
+                    {item.totalUses && <progress aria-label="剩余比例" value={item.totalUses-item.useCount} max={item.totalUses}/>}
                     <div className="shelf-actions">
+                      {item.status==="finished"?<button className="use-button" onClick={()=>reopen(item)}>恢复使用</button>:<>
                       {canRecordUse(item) && picker(item)}
                       <span>{item.totalUses ? `余 ${item.totalUses-item.useCount} / ${item.totalUses} ${item.unit || "次"}` : item.useCount ? `已用 ${item.useCount} 次` : "还未使用"}</span>
-                      <button className="use-button" type="button" aria-label={`记录使用：${item.name}`} disabled={!canRecordUse(item)} onClick={() => quickUse(item.id)}>{canRecordUse(item) ? "＋ 记录" : "已用完"}</button>
+                      <button className="use-button" type="button" aria-label={`记录使用：${item.name}`} disabled={!canRecordUse(item)} onClick={() => quickUse(item.id)}>{canRecordUse(item) ? "＋ 记录" : "已用完"}</button></>}
                     </div>
                   </article>
                 ))}
-                {activeItems.length === 0 && <div className="empty-card"><span>○</span><b>置物间暂时是空的</b><small>添一件东西，就可以开始记录每次使用。</small></div>}
+                {!shownItems.length && <div className="empty-card"><b>{query?"没有匹配的物品":"这里暂时没有物品"}</b></div>}
               </div>
             </div>
           )}
@@ -1247,14 +1520,19 @@ export default function Home() {
           {view === "ledger" && (
             <div className="ledger-view">
               <section className="ledger-summary">
-                <div><span>全部已算清</span><strong>{money(settledValue)}</strong></div>
-                <div><span>留下的使用记录</span><strong>{data.records.length}<small> 回</small></strong></div>
-                <div><span>今日居家</span><strong>{money(dailyBills)}</strong></div>
+                <div><span>{calendarMonth.getMonth()+1} 月实付</span><strong>{money(monthly.paid)}</strong></div>
+                <div><span>当月花费</span><strong>{money(monthly.total)}</strong></div>
+                <div><span>日均花费</span><strong>{money(monthly.total/(monthly.days||1))}</strong></div>
               </section>
-
+              <details className="monthly-breakdown">
+                <summary>已确定 {money(monthly.total-monthly.estimate)} · 预估 {money(monthly.estimate)}　分类与对比</summary>
+                <p>{monthKey(calendarMonth)===monthKey(day)?"上月同期":"上月"}花费 {money(previous.total)} · {monthly.total>=previous.total?"增加":"减少"} {money(Math.abs(monthly.total-previous.total))}</p>
+                <p>{monthKey(calendarMonth)===monthKey(day)?"上月同期":"上月"}实付 {money(previous.paid)} · 差额 {money(monthly.paid-previous.paid)}</p>
+                {Object.entries(monthly.categories).map(([name,n])=><div key={name}>{name}<progress value={n} max={monthly.total||1}/>{money(n)}</div>)}
+              </details>
               <div className="segmented" role="tablist" aria-label="生活簿分类">
                 <button className={ledgerTab === "records" ? "active" : ""} role="tab" type="button" onClick={() => setLedgerTab("records")}>月历</button>
-                <button className={ledgerTab === "settled" ? "active" : ""} role="tab" type="button" onClick={() => setLedgerTab("settled")}>已归档</button>
+                <button className={ledgerTab === "settled" ? "active" : ""} role="tab" type="button" onClick={() => setLedgerTab("settled")}>已用完</button>
                 <button className={ledgerTab === "bills" ? "active" : ""} role="tab" type="button" onClick={() => setLedgerTab("bills")}>居家账单</button>
               </div>
 
@@ -1275,7 +1553,7 @@ export default function Home() {
                         <b>{Number(key.slice(-2))}</b>
                         {(["allocated","paid"] as const).map(kind=>{
                           const value=calendarTotals[key]?.[kind] ?? 0;
-                          const label=kind==="paid"?"付":"分";
+                          const label=kind==="paid"?"付":"花";
                           return value>0 && <span key={kind} className={"calendar-"+kind} aria-label={label+money(value)}>
                             <span className="full-price">{label} {shortMoney(value)}</span>
                             <span className="mini-price">{String(Number(value.toFixed(2)))}</span>
@@ -1286,34 +1564,39 @@ export default function Home() {
                     ) : <i key={`blank-${index}`} />)}
                   </div>
 
-                  <div className="calendar-legend"><span><i />当天分摊</span><span><i />实际支付</span></div>
+                  <div className="calendar-legend"><span><i />当天花费</span><span><i />实际支付</span></div>
 
                   <div className="day-detail">
                     <div className="day-detail-head">
                       <div><span>{selectedDate.replaceAll('-', '.')}</span><h3>当日明细</h3></div>
-                      <div className="day-totals"><span>分摊<strong>{money(selectedTotals.allocated)}</strong></span><span>支付<strong>{money(selectedTotals.paid)}</strong></span></div>
+                      <div className="day-totals"><span>{selectedTotals.estimate?"含预估":"花费"}<strong>{money(selectedTotals.allocated)}</strong></span><span>支付<strong>{money(selectedTotals.paid)}</strong></span></div>
                     </div>
 
                     <div className="day-detail-grid">
                       <div>
-                        <h4>当天分摊</h4>
+                        <h4>当天花费</h4>
                         {selectedRecords.map((record) => {
+                          if(record.expense)return <article key={record.id}><div><b>{record.title||record.expense.category}</b><small>{recordTime(record.date)} · {record.expense.category}</small></div><div className="usage-row-actions"><strong>{money(record.expense.amount)}</strong><button type="button" onClick={()=>openExpense(record)}>编辑</button></div></article>;
                           const settledParts = record.itemIds.map((id) => itemById(id)).filter((item): item is StockItem => Boolean(item));
-                          const {amount:allocated,pending}=costs.get(record.id)!;
-                          return <article key={record.id}><div><b>{settledParts.map(item=>item.name+(item.totalUses?" × "+units(record,item.id)+(item.unit||"次"):"")).join("、")}</b><small>{recordTime(record.date)} {["快速记录","批量使用"].includes(record.title)?"":record.title}</small></div><div className="usage-row-actions"><strong>{pending ? (allocated > 0 ? `${money(allocated)} + 待结算` : "待结算") : money(allocated)}</strong><button type="button" onClick={()=>editRecord(record)}>编辑</button></div></article>;
+                          const cost=costs.get(record.id)!;
+                          return <article key={record.id}><div>
+                            <small>{recordTime(record.date)} {["快速记录","批量使用"].includes(record.title)?"":record.title}</small>
+                            {settledParts.map(i=><p key={i.id}>{i.name} × {units(record,i.id)}{i.unit||"次"} · {!i.totalUses&&i.status==="active"?"预估 ":""}{money(cost.parts[i.id])}</p>)}
+                          </div><div className="usage-row-actions"><strong>{money(cost.amount+cost.estimate)}</strong><button type="button" onClick={()=>editRecord(record)}>编辑</button></div></article>;
                         })}
                         {data.bills.filter((bill) => billCoversDate(bill, selectedDate)).map((bill) => (
                           <article key={`share-${bill.id}`}><div><b>{bill.name}</b><small>{billModeOf(bill) === "postpaid" ? "账期补算" : "余额消耗"} · 第 {Math.round((dateFromKey(selectedDate).getTime() - dateFromKey(billStart(bill)).getTime()) / 86400000) + 1} 天</small></div><strong>{money(billCost(bill,selectedDate))}</strong></article>
                         ))}
                         {data.bills.filter((bill) => billModeOf(bill) === "prepaid" && billDailyShare(bill) === null && dateKey(bill.date) === selectedDate).map((bill) => <article key={`pending-${bill.id}`}><div><b>{bill.name}</b><small>等待更新电费余额</small></div><strong>待结算</strong></article>)}
-                        {selectedRecords.length === 0 && data.bills.filter((bill) => billCoversDate(bill, selectedDate) || (billModeOf(bill) === "prepaid" && billDailyShare(bill) === null && dateKey(bill.date) === selectedDate)).length === 0 && <p>当天没有分摊记录</p>}
+                        {selectedRecords.length === 0 && data.bills.filter((bill) => billCoversDate(bill, selectedDate) || (billModeOf(bill) === "prepaid" && billDailyShare(bill) === null && dateKey(bill.date) === selectedDate)).length === 0 && <p>当天没有花费记录</p>}
                       </div>
 
                       <div>
                         <h4>实际支付</h4>
+                        {selectedExpenses.map(r=><article key={r.id}><div><b>{r.title||r.expense!.category}</b><small>{recordTime(r.date)} · {r.expense!.category}</small></div><strong>{money(r.expense!.amount)}</strong></article>)}
                         {selectedPurchases.map((item) => <article key={item.id}><div><b>{item.name}</b><small>{item.category}</small></div><strong>{money(item.amount)}</strong></article>)}
                         {selectedBills.map((bill) => <article key={bill.id}><div><b>{bill.name}</b><small>{billModeOf(bill) === "postpaid" ? "账单支付" : "电费充值"}</small></div><strong>{money(bill.amount)}</strong></article>)}
-                        {selectedPurchases.length === 0 && selectedBills.length === 0 && <p>当天没有实际支付</p>}
+                        {!selectedExpenses.length && selectedPurchases.length === 0 && selectedBills.length === 0 && <p>当天没有实际支付</p>}
                       </div>
                     </div>
                   </div>
@@ -1326,7 +1609,7 @@ export default function Home() {
                     <article key={item.id}>
                       <span className="settled-check">✓</span>
                       <div><h3>{item.name}</h3><p>{money(item.amount)} ÷ {item.totalUses ?? item.useCount} {item.unit||'次'}</p></div>
-                      <div className="settled-side"><strong>{money(itemShare(item))}<small>/{item.unit||'次'}</small></strong><button type="button" onClick={() => deleteItem(item.id)}>删除</button></div>
+                      <div className="settled-side"><strong>{money(itemShare(item))}<small>/{item.unit||'次'}</small></strong><button onClick={()=>reopen(item)}>恢复使用</button><button type="button" onClick={() => deleteItem(item.id)}>删除</button></div>
                     </article>
                   ))}
                   {finishedItems.length === 0 && <div className="empty-card"><span>✓</span><b>还没有归档的物品</b><small>用完结算后，结果会收在这里。</small></div>}
@@ -1364,14 +1647,29 @@ export default function Home() {
         <button className="record-fab" type="button" onClick={() => openPanel("item")}><span>＋</span><b>添加物品</b></button>
         <button className={view === "ledger" ? "active" : ""} type="button" onClick={() => navigate("ledger")}><span>≡</span><b>生活簿</b></button>
       </nav>
-
+      {!panel && <div className="floating-tools">
+        {warning && <button onClick={()=>warn("")}>{warning} ×</button>}
+        {undo && undo.after===data && <div role="status"><span>{undo.label}</span><button onClick={()=>{setData(undo.before,"已撤销");setUndo(null);}}>撤销</button></div>}
+        {view==="items" && bulkSelectedIds.length>0 && <div><button onClick={()=>setBulkSelectedIds([])}>取消</button><button onClick={submitBulkUse}>提交使用 · {bulkSelectedIds.length} 项</button></div>}
+      </div>}
       {panel && (
         <div ref={sheet} className="modal-backdrop" role="presentation" onMouseDown={() => setPanel(null)}>
           <section className="form-panel" role="dialog" aria-modal="true" aria-labelledby="panel-title" onMouseDown={(event) => event.stopPropagation()}>
             <div className="form-header">
-              <div><p>{panel === "item" ? "收进置物间" : panel === "record" ? (editingRecordId ? "调整已有记录" : "一次选好") : panel === "import" ? "从订单里识别" : panel === "sync" ? "在不同设备继续使用" : editingBillId ? "补充账单信息" : "按实际方式计算"}</p><h2 id="panel-title">{panel === "item" ? "添一件" : panel === "record" ? (editingRecordId ? "编辑记录" : "多选记录") : panel === "import" ? "导入订单截图" : panel === "sync" ? "云端同步" : editingBillId ? "编辑居家账单" : "添一项居家账单"}</h2></div>
+              <div><p>{panel==="expense"?"日常":panel === "item" ? "收进置物间" : panel === "record" ? (editingRecordId ? "调整已有记录" : "一次选好") : panel === "import" ? "从订单里识别" : panel === "sync" ? "在不同设备继续使用" : editingBillId ? "补充账单信息" : "按实际方式计算"}</p><h2 id="panel-title">{panel==="expense"?(editingRecordId?"编辑支出":"记支出"):panel === "item" ? (editingItem?"编辑物品":"添一件") : panel === "record" ? (editingRecordId ? "编辑记录" : "多选记录") : panel === "import" ? "导入订单截图" : panel === "sync" ? "云端同步" : editingBillId ? "编辑居家账单" : "添一项居家账单"}</h2></div>
               <button type="button" onClick={() => setPanel(null)} aria-label="关闭">×</button>
             </div>
+
+            {panel==="expense" && <form onSubmit={saveExpense}>
+              <label><span>实付金额</span><div className="input-with-unit"><i>¥</i><input autoFocus required type="number" inputMode="decimal" min="0.01" step="0.01" placeholder="0.00" value={expenseAmount} onChange={e=>setExpenseAmount(e.target.value)}/></div></label>
+              <div className="expense-types" role="group" aria-label="支出分类">
+                {["餐饮","交通","购物","娱乐","医疗","其他"].map(name=><button type="button" key={name} aria-pressed={expenseCategory===name} onClick={()=>setExpenseCategory(name)}>{name}</button>)}
+              </div>
+              <label><span>备注（选填）</span><input maxLength={80} value={expenseNote} placeholder="例如：午饭" onChange={e=>setExpenseNote(e.target.value)}/></label>
+              <label><span>支付时间</span><input type="datetime-local" required value={recordDateTime} onChange={e=>setRecordDateTime(e.target.value)}/></label>
+              <button className="submit-button">{editingRecordId?"保存修改":"记下这笔"}</button>
+              {editingRecordId && <button type="button" className="secondary-danger" onClick={()=>removeUsage(editingRecordId)}>删除支出</button>}
+            </form>}
 
             {panel === "item" && (
               <form onSubmit={addItem}>
@@ -1386,7 +1684,8 @@ export default function Home() {
                 </div>
                 {itemUsePlan==="known" && <label>单位<select value={unit} onChange={e=>setUnit(e.target.value)}>{["次","个","只","片","包","瓶","克","毫升"].map(u=><option key={u}>{u}</option>)}</select></label>}
                 <label><span>支付日期</span><input type="date" value={itemDate} onChange={(event) => setItemDate(event.target.value)} required /></label>
-                <button className="submit-button" type="submit">收进置物间</button>
+                <label><span>规格（选填）</span><input value={spec} onChange={e=>setSpec(e.target.value)}/></label>
+                <button className="submit-button" type="submit">{editingItem?"保存修改":"收进置物间"}</button>
               </form>
             )}
 
@@ -1413,6 +1712,7 @@ export default function Home() {
                   </div>
                 </fieldset>
                 <button className="submit-button" type="submit" disabled={selectedIds.length === 0}>{editingRecordId ? "保存修改" : `提交本次使用${selectedIds.length > 0 ? `（${selectedIds.length} 项）` : ""}`}</button>
+                {editingRecordId && <button type="button" className="secondary-danger" onClick={()=>removeUsage(editingRecordId)}>删除这次使用</button>}
               </form>
             )}
 
@@ -1467,7 +1767,7 @@ export default function Home() {
                   <>
                     <div className="sync-connected">
                       <span>{syncStatus==="synced"?"✓":"↻"}</span>
-                      <div><b>{syncStatus==="error"?"尚未同步，联网后重试":"自动同步"}</b><small>{syncMessage || "每次修改都会保存到云端"}</small></div>
+                      <div><b>{conflict?"等待处理冲突":syncStatus==="error"?"尚未同步，联网后重试":"自动同步"}</b><small>{syncMessage || "每次修改都会保存到云端"}</small></div>
                     </div>
                     <button type="button" className="submit-button" onClick={()=>synchronize(syncSession)}>立即同步</button>
                     <label><span>你的同步码</span><div className="sync-code-display"><b>{syncSession.code}</b><button type="button" onClick={() => navigator.clipboard?.writeText(syncSession.code)}>复制</button></div></label>
@@ -1487,6 +1787,24 @@ export default function Home() {
               </form>
             )}
 
+            {panel==="sync" && <>
+              {lastSync && <p className="last-sync">最近同步成功 · {lastSync}</p>}
+              {conflict && <section className="resolve"><b>选择冲突记录的版本</b><p>{conflict.summary}</p>
+                {(["local","cloud"] as const).map(side=><button key={side} type="button" onClick={()=>{if(window.confirm("所有冲突记录均保留"+(side==="local"?"本机":"云端")+"版本，确定继续？"))void synchronize(conflict.session,conflict.first,side);}}>保留{side==="local"?"本机":"云端"}</button>)}
+              </section>}
+              {[true,false].map(trash=><details key={String(trash)} className="transfer"><summary>{trash?"回收站":"历史备份"}</summary>
+                <p>仅本机保存，最多 10 {trash?"项删除":"次变更前的账本"}</p>
+                {history.filter(x=>!!x.deleted===trash).map(x=><div key={x.time} className="restore-row">
+                  <span>{x.label}<small>{new Date(x.time).toLocaleString("zh-CN")}</small></span>
+                  {x.deleted && data[x.deleted.kind].some(row=>row.id===x.deleted?.id)?<small>已存在</small>:<button onClick={()=>restore(x)}>恢复</button>}
+                </div>)}
+              </details>)}
+              <details className="transfer"><summary>本机隐私锁 · {hasLock?"已开启":"未开启"}</summary>
+                <p>重新打开或切回网页时锁定。仅遮挡页面，请牢记隐私码。</p>
+                {hasLock && <button className="submit-button" onClick={()=>{setPin("");setPanel(null);lock(true);}}>立即锁定</button>}
+                {pinForm}
+              </details>
+            </>}
             {panel==="sync" && <details className="transfer"><summary>加密文件互传</summary>
               <p>两台设备使用同一个文件密码。导入会合并新增记录，不同步删除。</p>
               <input type="password" placeholder="文件密码，至少 8 位" aria-label="文件密码" autoComplete="new-password" value={filePassword} onChange={e=>setFilePassword(e.target.value)}/>
