@@ -1,7 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
-import { orderRegions, readProduct, knownName } from "./order-ocr.mjs";
+import { orderRegions, readProduct, knownName, readExpense } from "./order-ocr.mjs";
 
 type ItemCategory = "食材" | "日用" | "其他";
 type ItemStatus = "active" | "finished";
@@ -16,6 +16,7 @@ type StockItem = {
   id: string;
   name: string;
   amount: number;
+  expires?: string;
   category: ItemCategory;
   spec?: string;
   source?: string;
@@ -28,7 +29,7 @@ type StockItem = {
   finishedAt?: string;
 };
 
-type UseRecord = { id: string; title: string; expense?:{amount:number;category:string}; quantities?: Record<string, number>; itemIds: string[]; date: string };
+type UseRecord = { id: string; title: string; photo?:string; expense?:{amount:number;category:string}; quantities?: Record<string, number>; itemIds: string[]; date: string };
 type UtilityBill = {
   id: string;
   name: string;
@@ -43,7 +44,7 @@ type UtilityBill = {
   balanceDate?: string;
 };
 type SavedData = { items: StockItem[]; records: UseRecord[]; bills: UtilityBill[] };
-type ImportCandidate = { id: string; name: string; amount: string; spec: string; quantity: string; totalUses: string; unit?: string; category: ItemCategory };
+type ImportCandidate = { id: string; expires?:string; name: string; amount: string; spec: string; quantity: string; totalUses: string; unit?: string; category: ItemCategory };
 type SyncSession = { code: string; accountId: string; authToken: string; encryptionKey: string };
 type SyncStatus = "offline" | "connecting" | "synced" | "saving" | "error";
 
@@ -239,6 +240,34 @@ function dateKey(value: string | Date) {
   const month = String(date.getMonth() + 1).padStart(2, "0");
   const day = String(date.getDate()).padStart(2, "0");
   return `${year}-${month}-${day}`;
+}
+
+
+function expiryLabel(date:string,day:string){
+  const days=(Date.parse(date)-Date.parse(day))/86400000;
+  if(days<0)return "已过期 "+(-days)+" 天";
+  if(days===0)return "今天到期";
+  if(days===1)return "明天到期";
+  if(days<=7)return "还剩 "+days+" 天";
+  return date.slice(0,4)===day.slice(0,4)?date.slice(5).replace("-","月")+"日到期":date+" 到期";
+}
+
+async function compressMeal(file:File){
+  const image=new Image(),url=URL.createObjectURL(file);
+  try {
+    image.src=url;await image.decode();
+    const canvas=document.createElement("canvas");
+    for(const size of [640,480,360,280,200,150]){
+      const scale=Math.min(1,size/Math.max(image.width,image.height));
+      canvas.width=Math.max(1,Math.round(image.width*scale));
+      canvas.height=Math.max(1,Math.round(image.height*scale));
+      const context=canvas.getContext("2d")!;
+      context.drawImage(image,0,0,canvas.width,canvas.height);
+      const encoded=canvas.toDataURL("image/webp",0.68);
+      if(encoded.length<=18000)return encoded;
+    }
+    throw Error();
+  }finally{URL.revokeObjectURL(url);}
 }
 
 function dateFromKey(value: string) {
@@ -459,6 +488,19 @@ export default function Home() {
   const [ledgerTab, setLedgerTab] = useState<LedgerTab>("records");
   const [panel, setPanel] = useState<Panel>(null);
   const stage = useRef<HTMLElement>(null);
+  useEffect(()=>{
+    if(view!=="items")return;
+    const dismiss=(event:Event)=>{
+      const menu=stage.current?.querySelector<HTMLDetailsElement>("details.more-menu[open]");
+      if(menu && event.target instanceof Node && !menu.contains(event.target)) menu.open=false;
+    };
+    document.addEventListener("pointerdown",dismiss,true);
+    document.addEventListener("focusin",dismiss,true);
+    return ()=>{
+      document.removeEventListener("pointerdown",dismiss,true);
+      document.removeEventListener("focusin",dismiss,true);
+    };
+  },[view]);
   const sheet = useRef<HTMLDivElement>(null);
   useEffect(()=>{ stage.current?.scrollTo(0,0); },[view]);
   useEffect(()=>{
@@ -504,7 +546,91 @@ export default function Home() {
   const [finishIds, setFinishIds] = useState<string[]>([]);
   const [editingRecordId, setEditingRecordId] = useState<string | null>(null);
   const [recentRange, setRecentRange] = useState<RecentRange>("today");
+  const [recordKind,setRecordKind]=useState("全部");
+  const [expires,setExpires]=useState("");
+  const [photo,setPhoto]=useState("");
+  const [photoBusy,setPhotoBusy]=useState(false);
+  const [viewer,showPhoto]=useState("");
+  const photoTask=useRef(0);
+  function loadPhoto(value=""){
+    photoTask.current++;setPhotoBusy(false);setPhoto(value);
+  }
+  async function choosePhoto(file?:File){
+    if(!file)return;
+    const task=++photoTask.current;
+    setPhotoBusy(true);
+    try{
+      const compressed=await compressMeal(file);
+      if(task!==photoTask.current)return;
+      const used=data.records.reduce((sum,r)=>sum+(r.id===editingRecordId?0:r.photo?.length||0),0);
+      if(used+compressed.length>850000)return window.alert("账本照片容量已满，请移除旧照片后重试");
+      setPhoto(compressed);
+    }catch{if(task===photoTask.current)window.alert("无法读取照片，请换一张图片");}
+    finally{if(task===photoTask.current)setPhotoBusy(false);}
+  }
+  function thumbnail(record:UseRecord){
+    return record.photo && <button className="meal-thumb" type="button" aria-label="查看记录照片" onClick={()=>showPhoto(record.photo!)}><img src={record.photo} alt="记录照片"/></button>;
+  }
+  const photoField=<div className="meal-field">
+    {photo && <button type="button" className="meal-thumb" onClick={()=>showPhoto(photo)}><img src={photo} alt="预览照片"/></button>}
+    <label><input type="file" accept="image/*" onChange={e=>{void choosePhoto(e.target.files?.[0]);e.target.value="";}}/>
+      {photoBusy?"正在压缩…":photo?"更换照片":"＋ 添加照片"}</label>
+    {photo && <button type="button" onClick={()=>loadPhoto()}>移除</button>}
+  </div>;
   const [expenseAmount,setExpenseAmount]=useState("");
+  const [receipt,setReceipt]=useState<File|null>(null);
+  const [receiptUrl,showReceipt]=useState("");
+  const [readingReceipt,reading]=useState(false);
+  const [receiptHint,hint]=useState("");
+  useEffect(()=>{
+    if(panel!=="expense" || !receipt)return;
+    const url=URL.createObjectURL(receipt);
+    showReceipt(url);
+    let live=true;
+    let worker:import("tesseract.js").Worker|undefined;
+    const stop=()=>{
+      live=false;
+      if(worker)void worker.terminate().catch(()=>{});
+      worker=undefined;
+    };
+    const timer=setTimeout(()=>{
+      stop();reading(false);hint("识别超时，请核对截图后手动填写");
+    },45000);
+    async function scan(){
+      try{
+        const image=new Image();
+        image.src=url;
+        await image.decode();
+        if(!live)return;
+        const scale=Math.min(1,1500/image.width,3600/image.height);
+        const canvas=document.createElement("canvas");
+        canvas.width=Math.round(image.width*scale);
+        canvas.height=Math.round(image.height*scale);
+        const ctx=canvas.getContext("2d")!;
+        ctx.fillStyle="white";ctx.fillRect(0,0,canvas.width,canvas.height);
+        ctx.drawImage(image,0,0,canvas.width,canvas.height);
+        const {createWorker,PSM}=await import("tesseract.js");
+        if(!live)return;
+        worker=await createWorker(["chi_sim","eng"],undefined,{errorHandler:()=>{}});
+        if(!live)return;
+        await worker.setParameters({tessedit_pageseg_mode:PSM.AUTO});
+        const result=readExpense((await worker.recognize(canvas)).data.text);
+        if(!live)return;
+        if(result.amount)setExpenseAmount(result.amount);
+        if(result.note)setExpenseNote(old=>old||result.note);
+        if(result.time)setRecordDateTime(result.time);
+        hint(result.amount?"请核对实付金额和支付时间":"未找到唯一实付金额，请手动填写");
+      }catch{
+        if(live)hint("识别失败，请手动填写或换一张清晰截图");
+      }finally{
+        clearTimeout(timer);
+        if(live)reading(false);
+        stop();
+      }
+    }
+    void scan();
+    return ()=>{clearTimeout(timer);stop();URL.revokeObjectURL(url);};
+  },[panel,receipt]);
   const [expenseCategory,setExpenseCategory]=useState("餐饮");
   const [expenseNote,setExpenseNote]=useState("");
   const [billName, setBillName] = useState("");
@@ -814,7 +940,7 @@ export default function Home() {
     const left=(i:StockItem)=>i.totalUses?1-i.useCount/i.totalUses:2;
     return (category==="已用完"?data.items.filter(i=>i.status==="finished"):activeItems)
       .filter(i=>(["全部","已用完"].includes(category)||i.category===category)&&i.name.toLowerCase().includes(query.trim().toLowerCase()))
-      .sort((a,b)=>order==="最近使用"?(used.get(b.id)||0)-(used.get(a.id)||0):order==="即将用完"?left(a)-left(b):b.createdAt.localeCompare(a.createdAt));
+      .sort((a,b)=>order==="有效期优先"?(a.expires||"9999-12-31").localeCompare(b.expires||"9999-12-31"):order==="最近使用"?(used.get(b.id)||0)-(used.get(a.id)||0):order==="即将用完"?left(a)-left(b):b.createdAt.localeCompare(a.createdAt));
   },[data,activeItems,category,query,order]);
   const finishedItems = useMemo(() => data.items.filter((item) => item.status === "finished"), [data.items]);
   const recordChoiceItems = useMemo(
@@ -836,6 +962,7 @@ export default function Home() {
     const previousMonth = monthKey(previousDate);
 
     return [...data.records].sort((a,b)=>Date.parse(b.date)-Date.parse(a.date)).filter((record) => {
+      if(recordKind!=="全部" && (recordKind==="一次支出")!==Boolean(record.expense))return false;
       const recordDate = dateKey(record.date);
       const recordMonth = monthKey(record.date);
       if (recentRange === "today") return recordDate === currentDay;
@@ -843,7 +970,7 @@ export default function Home() {
       if (recentRange === "month") return recordMonth === currentMonth;
       return recordMonth === previousMonth;
     });
-  }, [data.records, recentRange, day]);
+  }, [data.records, recentRange, recordKind, day]);
 
   const dailyBills = data.bills.reduce((sum,bill)=>sum+billCost(bill,day),0);
   const costs = useMemo(()=>recordCosts(data),[data]);
@@ -901,6 +1028,8 @@ export default function Home() {
   const selectedExpenses=selectedRecords.filter(r=>r.expense);
 
   function openExpense(record?:UseRecord){
+    loadPhoto(record?.photo);
+    setReceipt(null);showReceipt("");hint("");reading(false);
     setEditingRecordId(record?.id??null);
     setExpenseAmount(record?.expense?String(record.expense.amount):"");
     setExpenseCategory(record?.expense?.category??"餐饮");
@@ -911,14 +1040,16 @@ export default function Home() {
 
   function saveExpense(event:FormEvent){
     event.preventDefault();
+    if(readingReceipt || photoBusy)return;
     const amount=Number(expenseAmount);
     const date=new Date(recordDateTime);
     if(!Number.isFinite(amount)||amount<=0||!Number.isFinite(date.getTime()))return;
     if(editingRecordId&&!data.records.some(r=>r.id===editingRecordId&&r.expense))
       return window.alert("支出已变更，请重新打开");
     const record:UseRecord={id:editingRecordId??crypto.randomUUID(),date:date.toISOString(),
-      title:expenseNote.trim(),itemIds:[],expense:{category:expenseCategory,amount}};
+      photo:photo||undefined,title:expenseNote.trim(),itemIds:[],expense:{category:expenseCategory,amount}};
     setData({...data,records:[record,...data.records.filter(r=>r.id!==record.id)]},editingRecordId?"已修改支出":"已记支出 "+money(amount));
+    setRecordKind("全部");
     setPanel(null);setEditingRecordId(null);
     if(view==="ledger" || dateKey(date)!==today()){
       setCalendarMonth(new Date(date.getFullYear(),date.getMonth(),1));
@@ -933,6 +1064,7 @@ export default function Home() {
     if(nextPanel==="sync"){setPin("");repeat("");pinMsg("");}
     if (nextPanel === "record") {
       setDraft({});
+      loadPhoto();
       setEditingRecordId(null);
       setSelectedIds([]);
       setFinishIds([]);
@@ -1099,6 +1231,7 @@ export default function Home() {
       totalUses: Number(item.totalUses) > 0 ? Math.max(1, Math.round(Number(item.totalUses))) : undefined,
       status: "active",
       createdAt: importDate,
+      expires: item.expires||undefined,
     }));
     setData((current) => ({ ...current, items: [...importedItems, ...current.items] }),"已导入订单");
     filterBy("全部");search("");
@@ -1108,6 +1241,7 @@ export default function Home() {
 
   function editRecord(record: UseRecord) {
     if(record.expense)return openExpense(record);
+    loadPhoto(record.photo);
     const recordDate = new Date(record.date);
     setDraft(record.quantities ?? {});
     setEditingRecordId(record.id);
@@ -1121,6 +1255,7 @@ export default function Home() {
   function fillItem(item?:StockItem){
     editId(item?.id??null);
     setItemName(item?.name??"");setSpec(item?.spec??"");
+    setExpires(item?.expires||"");
     setItemAmount(item?String(item.amount):"");setItemCategory(item?.category??"食材");
     setItemDate(item?dateKey(item.createdAt):today());setItemUsePlan(item?.totalUses?"known":"unknown");
     setItemTotalUses(item?.totalUses?String(item.totalUses):"");setUnit(item?.unit||"次");
@@ -1157,6 +1292,7 @@ export default function Home() {
       unit:totalUses ? unit : undefined,
       status: "active",
       createdAt: itemDate,
+      expires:expires||undefined,
     };
     const old=data.items.find(i=>i.id===editingItem);
     if(editingItem && !old)return window.alert("物品已经变更，请重新打开");
@@ -1192,18 +1328,18 @@ export default function Home() {
 
   function saveRecord(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (selectedIds.length === 0) return;
+    if (photoBusy || selectedIds.length === 0) return;
     const chosenDate = new Date(recordDateTime);
     const recordDate = Number.isNaN(chosenDate.getTime()) ? nowTimestamp() : chosenDate.toISOString();
-    if (!writeUsage(selectedIds,recordDate,recordTitle.trim() || "一次使用",draft,editingRecordId,finishIds)) return;
+    if (!writeUsage(selectedIds,recordDate,recordTitle.trim() || "一次使用",draft,editingRecordId,finishIds,photo)) return;
     setPanel(null);
     setEditingRecordId(null);
     if (!editingRecordId) setView("today");
   }
 
-  function writeUsage(ids:string[],date:string,title:string,values:Record<string,number>,edit:string|null=null,finish:string[]=[]) {
+  function writeUsage(ids:string[],date:string,title:string,values:Record<string,number>,edit:string|null=null,finish:string[]=[],picture="") {
     const quantities=Object.fromEntries(ids.map(id=>[id,values[id] ?? 1]));
-    const record={id:edit ?? crypto.randomUUID(),title,date,itemIds:ids,quantities};
+    const record={id:edit ?? crypto.randomUUID(),title,photo:picture||undefined,date,itemIds:ids,quantities};
     try {
       const next=recount({...data,records:[record,...data.records.filter(r=>r.id!==edit)]});
       for(const item of next.items) if(finish.includes(item.id) && !item.totalUses) {
@@ -1211,6 +1347,7 @@ export default function Home() {
         item.finishedAt=date;
       }
       setData(next,edit?"已修改记录":"已记录使用");
+      setRecordKind("全部");
       setAmounts(prev=>Object.fromEntries(Object.entries(prev).filter(([id])=>!ids.includes(id))));
       return true;
     } catch(error) {window.alert((error as Error).message);return false;}
@@ -1434,7 +1571,10 @@ export default function Home() {
 
               <section className="surface-card usage-card">
                 <div className="card-heading">
-                  <div><h3>最近记录</h3></div>
+                  <div className="kind-heading"><h3>最近记录</h3>
+                    <select aria-label="记录类型" value={recordKind} onChange={e=>setRecordKind(e.target.value)}>
+                      {["全部","一次支出","分次使用"].map(k=><option key={k}>{k}</option>)}
+                    </select></div>
                   <button type="button" onClick={() => { setLedgerTab("records"); navigate("ledger"); }}>查看全部</button>
                 </div>
                 <div className="record-filters" aria-label="记录日期范围">
@@ -1454,7 +1594,8 @@ export default function Home() {
                     return (
                       <article key={record.id}>
                         <time><b>{recordDay(record.date)}</b><span>{recordTime(record.date)}</span></time>
-                        <div><h4>{usageText}</h4><p>{pending?"预估 "+money(amount+estimate):money(amount)}</p></div>
+                        <div className="record-body">{thumbnail(record)}<div><small className={record.expense?"kind-direct":"kind-share"}>{record.expense?"一次支出":"分次使用"}</small><h4>{usageText}</h4><p>{pending?"预估 "+money(amount+estimate):money(amount)}</p></div>
+                        </div>
                         <div className="usage-row-actions"><button type="button" onClick={() => editRecord(record)}>编辑</button></div>
                       </article>
                     );
@@ -1474,7 +1615,7 @@ export default function Home() {
               </div>
               <div className="shelf-filter">
                 <input type="search" value={query} onChange={e=>search(e.target.value)} placeholder="搜索物品" aria-label="搜索物品"/>
-                <select aria-label="物品排序" value={order} onChange={e=>sortBy(e.target.value)}>{["最近添加","最近使用","即将用完"].map(x=><option key={x}>{x}</option>)}</select>
+                <select aria-label="物品排序" value={order} onChange={e=>sortBy(e.target.value)}>{["最近添加","最近使用","即将用完","有效期优先"].map(x=><option key={x}>{x}</option>)}</select>
                 <div>{["全部","食材","日用","其他","已用完"].map(x=><button key={x} aria-pressed={category===x} onClick={()=>filterBy(x)}>{x}</button>)}</div>
               </div>
               <div className="inventory-grid">
@@ -1491,7 +1632,12 @@ export default function Home() {
                             <circle cx="4" cy="10" r="1.6" /><circle cx="10" cy="10" r="1.6" /><circle cx="16" cy="10" r="1.6" />
                           </svg>
                         </summary>
-                        <div>
+                        <div onClick={event=>{
+                          if(event.target instanceof Element && event.target.closest("button")){
+                            const menu=event.currentTarget.closest("details");
+                            if(menu)menu.open=false;
+                          }
+                        }}>
                           {item.source && <small>{item.source}</small>}
                           <button type="button" onClick={()=>fillItem(item)}>编辑物品</button>
                           {item.status==="active" && <><button type="button" onClick={() => changeTotalUses(item.id)}>{item.totalUses ? "修改总次数" : "设置总次数"}</button>
@@ -1502,13 +1648,14 @@ export default function Home() {
                     </div>
                     <h3>{item.name}</h3>
                     <strong>{money(item.amount)}</strong>
+                    {item.status==="active" && item.expires && <span className={"expiry "+(item.expires<day?"past":item.expires<=shiftDate(day,3)?"soon":"")} title={item.expires}>{expiryLabel(item.expires,day)}</span>}
                     {Boolean(item.totalUses || item.useCount > 0) && <small>{item.totalUses || item.status==="finished" ? "" : "预计 "}{money(item.amount/(item.totalUses || item.useCount))} / {item.unit || "次"}</small>}
                     {item.totalUses && <progress aria-label="剩余比例" value={item.totalUses-item.useCount} max={item.totalUses}/>}
                     <div className="shelf-actions">
                       {item.status==="finished"?<button className="use-button" onClick={()=>reopen(item)}>恢复使用</button>:<>
                       {canRecordUse(item) && picker(item)}
                       <span>{item.totalUses ? `余 ${item.totalUses-item.useCount} / ${item.totalUses} ${item.unit || "次"}` : item.useCount ? `已用 ${item.useCount} 次` : "还未使用"}</span>
-                      <button className="use-button" type="button" aria-label={`记录使用：${item.name}`} disabled={!canRecordUse(item)} onClick={() => quickUse(item.id)}>{canRecordUse(item) ? "＋ 记录" : "已用完"}</button></>}
+                      <button className="use-button" type="button" aria-label={`记录使用：${item.name}`} disabled={!canRecordUse(item)} onClick={() => quickUse(item.id)}>{canRecordUse(item) ? "＋ 使用" : "已用完"}</button></>}
                     </div>
                   </article>
                 ))}
@@ -1576,10 +1723,11 @@ export default function Home() {
                       <div>
                         <h4>当天花费</h4>
                         {selectedRecords.map((record) => {
-                          if(record.expense)return <article key={record.id}><div><b>{record.title||record.expense.category}</b><small>{recordTime(record.date)} · {record.expense.category}</small></div><div className="usage-row-actions"><strong>{money(record.expense.amount)}</strong><button type="button" onClick={()=>openExpense(record)}>编辑</button></div></article>;
+                          if(record.expense)return <article key={record.id}><div>{thumbnail(record)}<b>{record.title||record.expense.category}</b><small>{recordTime(record.date)} · {record.expense.category}</small></div><div className="usage-row-actions"><strong>{money(record.expense.amount)}</strong><button type="button" onClick={()=>openExpense(record)}>编辑</button></div></article>;
                           const settledParts = record.itemIds.map((id) => itemById(id)).filter((item): item is StockItem => Boolean(item));
                           const cost=costs.get(record.id)!;
                           return <article key={record.id}><div>
+                            {thumbnail(record)}
                             <small>{recordTime(record.date)} {["快速记录","批量使用"].includes(record.title)?"":record.title}</small>
                             {settledParts.map(i=><p key={i.id}>{i.name} × {units(record,i.id)}{i.unit||"次"} · {!i.totalUses&&i.status==="active"?"预估 ":""}{money(cost.parts[i.id])}</p>)}
                           </div><div className="usage-row-actions"><strong>{money(cost.amount+cost.estimate)}</strong><button type="button" onClick={()=>editRecord(record)}>编辑</button></div></article>;
@@ -1644,7 +1792,6 @@ export default function Home() {
       <nav className="bottom-nav" aria-label="手机端主要功能">
         <button className={view === "today" ? "active" : ""} type="button" onClick={() => navigate("today")}><span>⌂</span><b>日常</b></button>
         <button className={view === "items" ? "active" : ""} type="button" onClick={() => navigate("items")}><span>□</span><b>置物间</b></button>
-        <button className="record-fab" type="button" onClick={() => openPanel("item")}><span>＋</span><b>添加物品</b></button>
         <button className={view === "ledger" ? "active" : ""} type="button" onClick={() => navigate("ledger")}><span>≡</span><b>生活簿</b></button>
       </nav>
       {!panel && <div className="floating-tools">
@@ -1661,13 +1808,26 @@ export default function Home() {
             </div>
 
             {panel==="expense" && <form onSubmit={saveExpense}>
-              <label><span>实付金额</span><div className="input-with-unit"><i>¥</i><input autoFocus required type="number" inputMode="decimal" min="0.01" step="0.01" placeholder="0.00" value={expenseAmount} onChange={e=>setExpenseAmount(e.target.value)}/></div></label>
+              <label className="receipt-upload">
+                <input type="file" accept="image/*" onChange={event=>{
+                  const file=event.target.files?.[0];event.target.value="";
+                  if(!file)return;
+                  setReceipt(file);reading(true);hint("正在识别整单实付…");setExpenseAmount("");
+                  if(receipt){setExpenseNote("");setRecordDateTime(localDateTimeInputValue());}
+                }}/>
+                {receiptUrl && <img alt="订单预览" src={receiptUrl}/>}
+                <b>{receipt?"更换截图":"＋ 上传订单截图"}</b>
+              </label>
+              {receipt && <div className="receipt-status"><span role="status">{receiptHint}</span>
+                <button type="button" onClick={()=>{setReceipt(null);showReceipt("");reading(false);hint("");}}>{readingReceipt?"取消识别":"移除图片"}</button></div>}
+              <label><span>实付金额</span><div className="input-with-unit"><i>¥</i><input disabled={readingReceipt} required type="number" inputMode="decimal" min="0.01" step="0.01" placeholder="0.00" value={expenseAmount} onChange={e=>setExpenseAmount(e.target.value)}/></div></label>
               <div className="expense-types" role="group" aria-label="支出分类">
                 {["餐饮","交通","购物","娱乐","医疗","其他"].map(name=><button type="button" key={name} aria-pressed={expenseCategory===name} onClick={()=>setExpenseCategory(name)}>{name}</button>)}
               </div>
               <label><span>备注（选填）</span><input maxLength={80} value={expenseNote} placeholder="例如：午饭" onChange={e=>setExpenseNote(e.target.value)}/></label>
-              <label><span>支付时间</span><input type="datetime-local" required value={recordDateTime} onChange={e=>setRecordDateTime(e.target.value)}/></label>
-              <button className="submit-button">{editingRecordId?"保存修改":"记下这笔"}</button>
+              {photoField}
+              <label><span>支付时间</span><input disabled={readingReceipt} type="datetime-local" required value={recordDateTime} onChange={e=>setRecordDateTime(e.target.value)}/></label>
+              <button disabled={readingReceipt || photoBusy} className="submit-button">{editingRecordId?"保存修改":"记下这笔"}</button>
               {editingRecordId && <button type="button" className="secondary-danger" onClick={()=>removeUsage(editingRecordId)}>删除支出</button>}
             </form>}
 
@@ -1685,6 +1845,7 @@ export default function Home() {
                 {itemUsePlan==="known" && <label>单位<select value={unit} onChange={e=>setUnit(e.target.value)}>{["次","个","只","片","包","瓶","克","毫升"].map(u=><option key={u}>{u}</option>)}</select></label>}
                 <label><span>支付日期</span><input type="date" value={itemDate} onChange={(event) => setItemDate(event.target.value)} required /></label>
                 <label><span>规格（选填）</span><input value={spec} onChange={e=>setSpec(e.target.value)}/></label>
+                <label><span>有效期至（选填）</span><input type="date" value={expires} onChange={event=>setExpires(event.target.value)}/></label>
                 <button className="submit-button" type="submit">{editingItem?"保存修改":"收进置物间"}</button>
               </form>
             )}
@@ -1693,6 +1854,7 @@ export default function Home() {
               <form onSubmit={saveRecord}>
                 <label><span>这次是什么</span><input value={recordTitle} onChange={(event) => setRecordTitle(event.target.value)} placeholder="例如：今天晚饭" /></label>
                 <label><span>使用日期和时间</span><input type="datetime-local" value={recordDateTime} onChange={(event) => setRecordDateTime(event.target.value)} required /></label>
+                {photoField}
                 <fieldset>
                   <legend>勾选这次用到的东西</legend>
                   <div className="check-list">
@@ -1711,7 +1873,7 @@ export default function Home() {
                     {recordChoiceItems.length === 0 && <p className="no-items">置物间还没有东西，请先添一件。</p>}
                   </div>
                 </fieldset>
-                <button className="submit-button" type="submit" disabled={selectedIds.length === 0}>{editingRecordId ? "保存修改" : `提交本次使用${selectedIds.length > 0 ? `（${selectedIds.length} 项）` : ""}`}</button>
+                <button className="submit-button" type="submit" disabled={photoBusy || selectedIds.length === 0}>{editingRecordId ? "保存修改" : `提交本次使用${selectedIds.length > 0 ? `（${selectedIds.length} 项）` : ""}`}</button>
                 {editingRecordId && <button type="button" className="secondary-danger" onClick={()=>removeUsage(editingRecordId)}>删除这次使用</button>}
               </form>
             )}
@@ -1751,6 +1913,7 @@ export default function Home() {
                             <label><span>分类</span><select value={item.category} onChange={(event) => updateImportDraft(item.id, { category: event.target.value as ItemCategory })}><option>食材</option><option>日用</option><option>其他</option></select></label>
                           </div>
                           <label><span>规格</span><input value={item.spec} onChange={(event) => updateImportDraft(item.id, { spec: event.target.value })} placeholder="可不填" /></label>
+                          <label><span>有效期至（选填）</span><input type="date" value={item.expires||""} onChange={e=>updateImportDraft(item.id,{expires:e.target.value})}/></label>
                         </article>
                       ))}
                     </div>
@@ -1846,6 +2009,7 @@ export default function Home() {
           </section>
         </div>
       )}
+      {viewer && <button className="meal-viewer" type="button" autoFocus onClick={()=>showPhoto("")} onKeyDown={e=>{if(e.key==="Escape")showPhoto("");}} aria-label="关闭照片"><img src={viewer} alt="记录照片"/><span>×</span></button>}
     </main>
   );
 }

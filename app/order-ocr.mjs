@@ -88,3 +88,30 @@ export function readProduct(region,title,price) {
   return {name,spec,amount:valid?(Number(digits)/10**region.decimals).toFixed(2):"",
     quantity:"1",totalUses:pack?.[1]??"",unit:pack?.[2]??"次",category:"食材"};
 }
+// Prefer explicit payment totals. Multiple item prices are not an order total.
+export function readExpense(text) {
+  const lines=text.normalize("NFKC").replace(/[ \t\u3000]+/g,"").replace(/[￥羊]/g,"¥").split(/\r?\n/).filter(Boolean);
+  const prices=[new Set(),new Set(),new Set()];
+  let time="",note="";
+  for(let i=0;i<lines.length;i++){
+    const line=lines[i], pair=line+"\n"+(lines[i+1]||"");
+    const date=pair.match(/(?:支付时间|付款时间|交易时间|支付成功时间)[:：]?\s*(20\d\d)[年./-](\d{1,2})[月./-](\d{1,2})日?(\d\d):(\d\d)/);
+    if(date){
+      const [,y,m,d,h,min]=date;
+      const value=y+"-"+m.padStart(2,"0")+"-"+d.padStart(2,"0")+"T"+h+":"+min;
+      if(Number.isFinite(Date.parse(value))&&new Date(value).getDate()===Number(d))time=value;
+    }
+    const title=line.match(/^(?:商户全称|商户名称|收款方|店铺名称|商家名称|商品说明):?(.{2,40})$/);
+    if(title && !note)note=title[1];
+    const label=line.match(/实付合计|合计实付|实付款|实际付款|实际支付|订单实付|实付金额|支付金额|付款金额|实付|合计|总计/);
+    if(!label && !/^[-−]?¥/.test(line))continue;
+    if(!label && /(?:优惠|退款|原价|配送费|红包|折扣|减免)/.test(lines[i-1]||""))continue;
+    const rest=label?pair.slice(label.index+label[0].length):line;
+    const n=rest.match(/^[:：]?\s*(?:[-−]?¥)?(\d{1,6}(?:,\d{3})*(?:\.\d{1,2})?)(?:元)?(?:$|\n)/);
+    if(!n)continue;
+    const amount=Number(n[1].replaceAll(",",""));
+    if(amount>0) prices[!label?2:/^(合计|总计)$/.test(label[0])?1:0].add(amount.toFixed(2));
+  }
+  const matches=prices.find(set=>set.size);
+  return {amount:matches?.size===1?[...matches][0]:"",note,time};
+}
