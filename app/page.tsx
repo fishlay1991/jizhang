@@ -8,7 +8,9 @@ type ItemStatus = "active" | "finished";
 type UsePlan = "unknown" | "known";
 type BillMode = "postpaid" | "prepaid";
 type View = "today" | "items" | "ledger";
-type LedgerTab = "records" | "settled" | "bills";
+type LedgerTab = "records" | "meals" | "settled" | "bills";
+type Meal = "早餐"|"午餐"|"晚餐"|"加餐"|"不计入";
+type Dining = "自己做饭"|"外卖外食";
 type Panel = "item" | "record" | "bill" | "import" | "sync" | "expense" | null;
 type RecentRange = "today" | "week" | "month" | "previous";
 
@@ -29,7 +31,8 @@ type StockItem = {
   finishedAt?: string;
 };
 
-type UseRecord = { id: string; title: string; photo?:string; expense?:{amount:number;category:string}; quantities?: Record<string, number>; itemIds: string[]; date: string };
+type FoodKind="外卖"|"堂食"|"饮品"|"零食"|"其他";
+type UseRecord = { id: string; title: string; meal?:Meal; photo?:string; expense?:{amount:number;category:string;foodKind?:FoodKind}; quantities?: Record<string, number>; itemIds: string[]; date: string };
 type UtilityBill = {
   id: string;
   name: string;
@@ -431,6 +434,59 @@ function recover(book:SavedData,entry:Snapshot) {
   return recount({...book,items:[item,...book.items],records});
 }
 
+const mealTypes:Meal[]=["早餐","午餐","晚餐","加餐"];
+const foodKinds:FoodKind[]=["外卖","堂食","饮品","零食","其他"];
+function isDining(kind?:FoodKind){return kind==="外卖"||kind==="堂食";}
+function expenseLabel(e:NonNullable<UseRecord["expense"]>){
+  return e.category==="餐饮"&&e.foodKind ? (e.foodKind==="其他"?"其他餐饮":e.foodKind) : e.category;
+}
+function suggestMeal(date:string):Meal{
+  const h=new Date(date).getHours();
+  if(h>=5&&h<11)return "早餐";
+  if(h>=11&&h<15)return "午餐";
+  if(h>=17&&h<21)return "晚餐";
+  return "加餐";
+}
+function mealOf(r:UseRecord):Meal|undefined{
+  if(r.meal)return r.meal;
+  const labels=(r.title||"").match(/早[饭餐]|午[饭餐]|晚[饭餐]|加餐|夜宵/g);
+  if(labels?.length!==1)return;
+  return ({早:"早餐",午:"午餐",晚:"晚餐"} as Record<string,Meal>)[labels[0][0]]||"加餐";
+}
+type MealLine={record:UseRecord;name:string;cents:number;estimated:boolean};
+function mealStats(book:SavedData,costs:ReturnType<typeof recordCosts>,month:string,day:string,filter:string){
+  const make=()=>({cents:0,count:0,estimated:false,days:new Map<string,{cents:number;groups:Map<Meal,MealLine[]>}>()});
+  const totals={"自己做饭":make(),"外卖外食":make()};
+  const unknown:MealLine[]=[];
+  const items=new Map(book.items.map(i=>[i.id,i]));
+  for(const r of book.records){
+    const key=dateKey(r.date);
+    if(!key.startsWith(month+"-")||key>day)continue;
+    const food=r.itemIds.map(id=>items.get(id)).filter((i):i is StockItem=>i?.category==="食材");
+    if(r.expense?r.expense.category!=="餐饮":!food.length)continue;
+    if(r.expense?.foodKind&&!isDining(r.expense.foodKind))continue;
+    const meal=mealOf(r);
+    if(meal==="不计入")continue;
+    const parts=costs.get(r.id)!.parts;
+    const cents=r.expense?Math.round(r.expense.amount*100):food.reduce((sum,i)=>sum+Math.round(parts[i.id]*100),0);
+    const line={record:r,cents,name:r.expense?[expenseLabel(r.expense),r.title].filter(Boolean).join(" · "):food.map(i=>i.name).join("、"),
+      estimated:food.some(i=>!i.totalUses&&i.status==="active")};
+    if(!meal||(r.expense&&!r.expense.foodKind)){unknown.push(line);continue;}
+    if(filter!=="全部"&&meal!==filter)continue;
+    const side=r.expense?totals.外卖外食:totals.自己做饭;
+    const daily=side.days.get(key)??{cents:0,groups:new Map<Meal,MealLine[]>()};
+    if(!daily.groups.has(meal)){daily.groups.set(meal,[]);side.count++;}
+    daily.groups.get(meal)!.push(line);
+    daily.cents+=cents;
+    side.days.set(key,daily);
+    side.cents+=cents;
+    side.estimated ||= line.estimated;
+  }
+  const home=totals.自己做饭,out=totals.外卖外食;
+  const gap=home.count&&out.count?(out.cents/out.count-home.cents/home.count)/100:null;
+  return {totals,gap,unknown};
+}
+
 function monthStats(book:SavedData,costs:ReturnType<typeof recordCosts>,month:Date,day:string,limit=31){
   const prefix=monthKey(month);
   const days=Math.min(limit,new Date(month.getFullYear(),month.getMonth()+1,0).getDate(),prefix===day.slice(0,7)?Number(day.slice(-2)):prefix>day.slice(0,7)?0:31);
@@ -486,6 +542,10 @@ export default function Home() {
   const [ready, setReady] = useState(false);
   const [view, setView] = useState<View>("today");
   const [ledgerTab, setLedgerTab] = useState<LedgerTab>("records");
+  const [dining,setDining]=useState<Dining>("自己做饭");
+  const [mealFilter,filterMeal]=useState("全部");
+  const [meal,setMeal]=useState<Meal|null>(null);
+  const swipe=useRef<{x:number;y:number}|null>(null);
   const [panel, setPanel] = useState<Panel>(null);
   const stage = useRef<HTMLElement>(null);
   useEffect(()=>{
@@ -632,6 +692,7 @@ export default function Home() {
     return ()=>{clearTimeout(timer);stop();URL.revokeObjectURL(url);};
   },[panel,receipt]);
   const [expenseCategory,setExpenseCategory]=useState("餐饮");
+  const [foodKind,setFoodKind]=useState<FoodKind>();
   const [expenseNote,setExpenseNote]=useState("");
   const [billName, setBillName] = useState("");
   const [billAmount, setBillAmount] = useState("");
@@ -974,6 +1035,12 @@ export default function Home() {
 
   const dailyBills = data.bills.reduce((sum,bill)=>sum+billCost(bill,day),0);
   const costs = useMemo(()=>recordCosts(data),[data]);
+  const {totals,gap,unknown}=useMemo(()=>mealStats(data,costs,monthKey(calendarMonth),day,mealFilter),[data,costs,calendarMonth,day,mealFilter]);
+  const selectedMeals=totals[dining].days.get(selectedDate);
+  const peak=Math.max(1,...Array.from(totals[dining].days.values(),v=>v.cents));
+  const mealPicker=<div className="meal-options" role="group" aria-label="餐次">
+    {[...mealTypes,"不计入" as const].map(m=><button type="button" key={m} aria-pressed={(meal??suggestMeal(recordDateTime))===m} onClick={()=>setMeal(m)}>{m}</button>)}
+  </div>;
   const monthly=useMemo(()=>monthStats(data,costs,calendarMonth,day),[data,costs,calendarMonth,day]);
   const previous=useMemo(()=>monthStats(data,costs,new Date(calendarMonth.getFullYear(),calendarMonth.getMonth()-1,1),day,monthKey(calendarMonth)===monthKey(day)?monthly.days:31),[data,costs,calendarMonth,day,monthly]);
   const calendarTotals = useMemo(() => {
@@ -1028,11 +1095,13 @@ export default function Home() {
   const selectedExpenses=selectedRecords.filter(r=>r.expense);
 
   function openExpense(record?:UseRecord){
+    setMeal(record?mealOf(record)??null:null);
     loadPhoto(record?.photo);
     setReceipt(null);showReceipt("");hint("");reading(false);
     setEditingRecordId(record?.id??null);
     setExpenseAmount(record?.expense?String(record.expense.amount):"");
     setExpenseCategory(record?.expense?.category??"餐饮");
+    setFoodKind(record?.expense?.foodKind);
     setExpenseNote(record?.title??"");
     setRecordDateTime(localDateTimeInputValue(record?new Date(record.date):new Date()));
     setPanel("expense");
@@ -1046,14 +1115,20 @@ export default function Home() {
     if(!Number.isFinite(amount)||amount<=0||!Number.isFinite(date.getTime()))return;
     if(editingRecordId&&!data.records.some(r=>r.id===editingRecordId&&r.expense))
       return window.alert("支出已变更，请重新打开");
+    const kind=expenseCategory==="餐饮"?foodKind:undefined;
+    if(expenseCategory==="餐饮"&&!kind)return window.alert("请选择餐饮类型");
     const record:UseRecord={id:editingRecordId??crypto.randomUUID(),date:date.toISOString(),
-      photo:photo||undefined,title:expenseNote.trim(),itemIds:[],expense:{category:expenseCategory,amount}};
+      meal:isDining(kind)?meal??suggestMeal(recordDateTime):undefined,
+      photo:photo||undefined,title:expenseNote.trim(),itemIds:[],expense:{category:expenseCategory,amount,foodKind:kind}};
     setData({...data,records:[record,...data.records.filter(r=>r.id!==record.id)]},editingRecordId?"已修改支出":"已记支出 "+money(amount));
     setRecordKind("全部");
     setPanel(null);setEditingRecordId(null);
     if(view==="ledger" || dateKey(date)!==today()){
       setCalendarMonth(new Date(date.getFullYear(),date.getMonth(),1));
-      setSelectedDate(dateKey(date));setLedgerTab("records");navigate("ledger");
+      setSelectedDate(dateKey(date));
+      if(view!=="ledger"||ledgerTab!=="meals")setLedgerTab("records");
+      else setDining("外卖外食");
+      navigate("ledger");
     }else setRecentRange("today");
   }
   const selectedPurchases = data.items.filter((item) => dateKey(item.createdAt) === selectedDate);
@@ -1063,6 +1138,7 @@ export default function Home() {
     if(nextPanel==="item")fillItem();
     if(nextPanel==="sync"){setPin("");repeat("");pinMsg("");}
     if (nextPanel === "record") {
+      setMeal(null);
       setDraft({});
       loadPhoto();
       setEditingRecordId(null);
@@ -1241,6 +1317,7 @@ export default function Home() {
 
   function editRecord(record: UseRecord) {
     if(record.expense)return openExpense(record);
+    setMeal(mealOf(record)??null);
     loadPhoto(record.photo);
     const recordDate = new Date(record.date);
     setDraft(record.quantities ?? {});
@@ -1331,15 +1408,20 @@ export default function Home() {
     if (photoBusy || selectedIds.length === 0) return;
     const chosenDate = new Date(recordDateTime);
     const recordDate = Number.isNaN(chosenDate.getTime()) ? nowTimestamp() : chosenDate.toISOString();
-    if (!writeUsage(selectedIds,recordDate,recordTitle.trim() || "一次使用",draft,editingRecordId,finishIds,photo)) return;
+    if (!writeUsage(selectedIds,recordDate,recordTitle.trim() || "一次使用",draft,editingRecordId,finishIds,photo,meal??suggestMeal(recordDate))) return;
+    if(view==="ledger"&&ledgerTab==="meals"){
+      setDining("自己做饭");setSelectedDate(dateKey(recordDate));
+      setCalendarMonth(new Date(chosenDate.getFullYear(),chosenDate.getMonth(),1));
+    }
     setPanel(null);
     setEditingRecordId(null);
     if (!editingRecordId) setView("today");
   }
 
-  function writeUsage(ids:string[],date:string,title:string,values:Record<string,number>,edit:string|null=null,finish:string[]=[],picture="") {
+  function writeUsage(ids:string[],date:string,title:string,values:Record<string,number>,edit:string|null=null,finish:string[]=[],picture="",slot=suggestMeal(date)) {
     const quantities=Object.fromEntries(ids.map(id=>[id,values[id] ?? 1]));
-    const record={id:edit ?? crypto.randomUUID(),title,photo:picture||undefined,date,itemIds:ids,quantities};
+    const record={id:edit ?? crypto.randomUUID(),title,photo:picture||undefined,date,itemIds:ids,quantities,
+      meal:ids.some(id=>itemById(id)?.category==="食材")?slot:undefined};
     try {
       const next=recount({...data,records:[record,...data.records.filter(r=>r.id!==edit)]});
       for(const item of next.items) if(finish.includes(item.id) && !item.totalUses) {
@@ -1590,7 +1672,7 @@ export default function Home() {
                   {recentRecords.slice(0, 6).map((record) => {
                     const recordItems = record.itemIds.map((id) => itemById(id)).filter((item): item is StockItem => Boolean(item));
                     const {amount,pending,estimate}=costs.get(record.id)!;
-                    const usageText=record.expense ? [record.expense.category,record.title].filter(Boolean).join(" · ") : recordItems.map(item=>item.totalUses ? item.name+" × "+units(record,item.id)+(item.unit||"次") : item.name+" · 累计 "+item.useCount+" 次").join("、");
+                    const usageText=record.expense ? [expenseLabel(record.expense),record.title].filter(Boolean).join(" · ") : recordItems.map(item=>item.totalUses ? item.name+" × "+units(record,item.id)+(item.unit||"次") : item.name+" · 累计 "+item.useCount+" 次").join("、");
                     return (
                       <article key={record.id}>
                         <time><b>{recordDay(record.date)}</b><span>{recordTime(record.date)}</span></time>
@@ -1666,7 +1748,7 @@ export default function Home() {
 
           {view === "ledger" && (
             <div className="ledger-view">
-              <section className="ledger-summary">
+              {ledgerTab!=="meals" && <><section className="ledger-summary">
                 <div><span>{calendarMonth.getMonth()+1} 月实付</span><strong>{money(monthly.paid)}</strong></div>
                 <div><span>当月花费</span><strong>{money(monthly.total)}</strong></div>
                 <div><span>日均花费</span><strong>{money(monthly.total/(monthly.days||1))}</strong></div>
@@ -1676,13 +1758,81 @@ export default function Home() {
                 <p>{monthKey(calendarMonth)===monthKey(day)?"上月同期":"上月"}花费 {money(previous.total)} · {monthly.total>=previous.total?"增加":"减少"} {money(Math.abs(monthly.total-previous.total))}</p>
                 <p>{monthKey(calendarMonth)===monthKey(day)?"上月同期":"上月"}实付 {money(previous.paid)} · 差额 {money(monthly.paid-previous.paid)}</p>
                 {Object.entries(monthly.categories).map(([name,n])=><div key={name}>{name}<progress value={n} max={monthly.total||1}/>{money(n)}</div>)}
-              </details>
+              </details></>}
               <div className="segmented" role="tablist" aria-label="生活簿分类">
                 <button className={ledgerTab === "records" ? "active" : ""} role="tab" type="button" onClick={() => setLedgerTab("records")}>月历</button>
+                <button className={ledgerTab==="meals"?"active":""} role="tab" type="button" onClick={()=>setLedgerTab("meals")}>饮食对比</button>
                 <button className={ledgerTab === "settled" ? "active" : ""} role="tab" type="button" onClick={() => setLedgerTab("settled")}>已用完</button>
                 <button className={ledgerTab === "bills" ? "active" : ""} role="tab" type="button" onClick={() => setLedgerTab("bills")}>居家账单</button>
               </div>
 
+              {ledgerTab==="meals" && <section className="calendar-panel dining" data-out={dining==="外卖外食"}>
+                <div className="calendar-head">
+                  <button onClick={()=>moveCalendarMonth(-1)} aria-label="上个月">‹</button>
+                  <h2>{calendarMonth.getFullYear()}年 {calendarMonth.getMonth()+1}月</h2>
+                  <button onClick={()=>moveCalendarMonth(1)} aria-label="下个月">›</button>
+                </div>
+                <div className="meal-options" aria-label="筛选餐次" role="group">
+                  {["全部",...mealTypes].map(m=><button key={m} aria-pressed={mealFilter===m} onClick={()=>filterMeal(m)}>{m}</button>)}
+                </div>
+                <div className="dining-pair">
+                  {(["自己做饭","外卖外食"] as const).map(kind=>{
+                    const t=totals[kind];
+                    return <button key={kind} aria-pressed={dining===kind} onClick={()=>setDining(kind)}>
+                      <b>{kind}</b>
+                      <strong>{t.count?money(t.cents/100/t.count):"—"}<small>/ 顿</small></strong>
+                      <small>{t.count} 顿 · {t.estimated?"约":""}{money(t.cents/100)}</small>
+                    </button>;
+                  })}
+                </div>
+                <div className="meal-gap" aria-live="polite">
+                  {gap===null?"两边都有记录后，就能对比每顿花费":Math.abs(gap)<0.005?"两种吃法每顿花费相同":<>
+                    <b>自己做饭每顿{gap>0?"少":"多"}花 {money(Math.abs(gap))}</b>
+                    <small>这 {totals.自己做饭.count} 顿按外食均价算，预计{gap>0?"多":"少"}花 {money(Math.abs(gap)*totals.自己做饭.count)}</small>
+                  </>}
+                  {totals.自己做饭.estimated&&<small>自炊费用含未用完食材的预估分摊</small>}
+                </div>
+                {unknown.length>0&&<details className="meal-pending">
+                  <summary>本月有 {unknown.length} 条待确认，暂未计入</summary>
+                  {unknown.map(({record,name,cents})=><button key={record.id} onClick={()=>editRecord(record)}>{recordDay(record.date)} · {name} {money(cents/100)} · {record.expense&&!record.expense.foodKind?"选类型":"选餐次"} ›</button>)}
+                </details>}
+                <div onTouchStart={e=>{const t=e.touches[0];swipe.current={x:t.clientX,y:t.clientY};}}
+                  onTouchEnd={e=>{
+                    const start=swipe.current,t=e.changedTouches[0];swipe.current=null;
+                    if(!start||!t)return;
+                    const dx=t.clientX-start.x;
+                    if(Math.abs(dx)>45&&Math.abs(dx)>Math.abs(t.clientY-start.y)*1.5)setDining(dx<0?"外卖外食":"自己做饭");
+                  }}>
+                  <div className="calendar-weekdays">{[..."一二三四五六日"].map(w=><span key={w}>{w}</span>)}</div>
+                  <div className="calendar-grid" aria-label={dining}>
+                    {calendarCells.map((key,index)=>{
+                      if(!key)return <i key={index}/>;
+                      const daily=totals[dining].days.get(key);
+                      return <button key={key} className={key===day?"today":""} aria-pressed={key===selectedDate}
+                        aria-label={recordDay(key)+(daily?money(daily.cents/100):"无记录")}
+                        style={daily?{background:"rgba(var(--tone),"+(.09+.24*daily.cents/peak)+")"}:undefined}
+                        onClick={()=>setSelectedDate(key)}>
+                        <b>{Number(key.slice(-2))}</b>
+                        {daily&&<span>{daily.cents/100}</span>}
+                      </button>;
+                    })}
+                  </div>
+                </div>
+                <div className="meal-lines">
+                  <b>{recordDay(selectedDate)} · {dining}</b>
+                  {!selectedMeals&&<p>当天暂无{mealFilter==="全部"?"":mealFilter}记录</p>}
+                  {mealTypes.map(m=>{
+                    const lines=selectedMeals?.groups.get(m);
+                    return lines&&<div key={m}>
+                      <h4>{m} · {money(lines.reduce((s,l)=>s+l.cents,0)/100)}</h4>
+                      {lines.map(({record,name,cents,estimated})=><article key={record.id}>
+                        {thumbnail(record)}<span>{name}</span><small>{estimated?"约":""}{money(cents/100)}</small>
+                        <button onClick={()=>editRecord(record)}>编辑</button>
+                      </article>)}
+                    </div>;
+                  })}
+                </div>
+              </section>}
               {ledgerTab === "records" && (
                 <section className="calendar-panel">
                   <div className="calendar-head">
@@ -1723,7 +1873,7 @@ export default function Home() {
                       <div>
                         <h4>当天花费</h4>
                         {selectedRecords.map((record) => {
-                          if(record.expense)return <article key={record.id}><div>{thumbnail(record)}<b>{record.title||record.expense.category}</b><small>{recordTime(record.date)} · {record.expense.category}</small></div><div className="usage-row-actions"><strong>{money(record.expense.amount)}</strong><button type="button" onClick={()=>openExpense(record)}>编辑</button></div></article>;
+                          if(record.expense)return <article key={record.id}><div>{thumbnail(record)}<b>{record.title||record.expense.category}</b><small>{recordTime(record.date)} · {expenseLabel(record.expense)}</small></div><div className="usage-row-actions"><strong>{money(record.expense.amount)}</strong><button type="button" onClick={()=>openExpense(record)}>编辑</button></div></article>;
                           const settledParts = record.itemIds.map((id) => itemById(id)).filter((item): item is StockItem => Boolean(item));
                           const cost=costs.get(record.id)!;
                           return <article key={record.id}><div>
@@ -1824,6 +1974,12 @@ export default function Home() {
               <div className="expense-types" role="group" aria-label="支出分类">
                 {["餐饮","交通","购物","娱乐","医疗","其他"].map(name=><button type="button" key={name} aria-pressed={expenseCategory===name} onClick={()=>setExpenseCategory(name)}>{name}</button>)}
               </div>
+              {expenseCategory==="餐饮" && <>
+                <div className="meal-options" role="group" aria-label="餐饮类型">
+                  {foodKinds.map(kind=><button type="button" key={kind} aria-pressed={foodKind===kind} onClick={()=>setFoodKind(kind)}>{kind}</button>)}
+                </div>
+                {isDining(foodKind)&&mealPicker}
+              </>}
               <label><span>备注（选填）</span><input maxLength={80} value={expenseNote} placeholder="例如：午饭" onChange={e=>setExpenseNote(e.target.value)}/></label>
               {photoField}
               <label><span>支付时间</span><input disabled={readingReceipt} type="datetime-local" required value={recordDateTime} onChange={e=>setRecordDateTime(e.target.value)}/></label>
@@ -1854,6 +2010,7 @@ export default function Home() {
               <form onSubmit={saveRecord}>
                 <label><span>这次是什么</span><input value={recordTitle} onChange={(event) => setRecordTitle(event.target.value)} placeholder="例如：今天晚饭" /></label>
                 <label><span>使用日期和时间</span><input type="datetime-local" value={recordDateTime} onChange={(event) => setRecordDateTime(event.target.value)} required /></label>
+                {selectedIds.some(id=>itemById(id)?.category==="食材") && mealPicker}
                 {photoField}
                 <fieldset>
                   <legend>勾选这次用到的东西</legend>

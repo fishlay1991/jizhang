@@ -1278,3 +1278,36 @@ button.meal-thumb img { width:100%; height:100%; object-fit:cover; }
   .record-body .meal-thumb { width:58px; height:58px; }
   .usage-list .record-body:has(.meal-thumb) p { white-space:normal; overflow-wrap:anywhere; }
 }
+.meal-options,.dining-pair { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:4px; }
+.meal-options { padding:4px; border-radius:14px; background:#e8ece6; }
+.meal-options button,.meal-lines button,.meal-pending button { border:0; color:#354a40; background:transparent; border-radius:10px; min-height:40px; padding:0; font-size:13px; cursor:pointer; }
+.meal-options button[aria-pressed=true] { background:#536e60; color:white; font-weight:700; }
+.dining { --tone:87,129,101; }
+.dining[data-out=true] { --tone:198,126,74; }
+.dining-pair { grid-template-columns:1fr 1fr; margin:14px 0; gap:10px; }
+.dining-pair button { display:grid; gap:6px; border:1px solid transparent; background:#ebf1eb; color:#375445; text-align:left; padding:14px; border-radius:18px 18px 18px 6px; cursor:pointer; font-size:14px; overflow-wrap:anywhere; }
+.dining-pair button:last-child { background:#f7eee4; color:#805131; }
+.dining-pair button[aria-pressed=true] { border-color:currentColor; box-shadow:0 4px 10px #39403310; }
+.dining-pair strong { font:24px Georgia,serif; }
+.dining-pair small { font:12px system-ui; }
+.dining-pair strong small { margin-left:4px; }
+.meal-gap { display:grid; gap:4px; text-align:center; font-size:14px; margin:12px 0 16px; }
+.meal-gap small,.meal-pending { font-size:12px; color:#536257; }
+.meal-pending { padding:10px; background:#f1eee6; border-radius:10px; margin-bottom:10px; }
+.meal-pending button { display:block; text-align:left; }
+.dining .calendar-grid > button,.dining .calendar-grid > i { min-height:68px; }
+.dining .calendar-grid > button[aria-pressed=true] { border-color:rgb(var(--tone)); box-shadow:inset 0 0 0 1px rgb(var(--tone)); }
+.dining .calendar-grid > button > span { font-size:13px; color:#28372f; }
+.meal-lines { margin-top:18px; font-size:14px; }
+.meal-lines h4,.meal-lines p { font-size:13px; color:#536257; margin:12px 0 4px; }
+.meal-lines article { display:flex; align-items:center; gap:8px; padding:6px 0; border-top:1px solid #dce3da; }
+.meal-lines article span { flex:1; overflow-wrap:anywhere; }
+.meal-lines article button:not(.meal-thumb) { padding:0 8px; background:#e7ede6; }
+@media(max-width:720px){
+  .ledger-view .segmented button { font-size:13px; padding-inline:0; white-space:nowrap; }
+  .dining-pair button { padding:10px 8px; }
+  .dining-pair strong { font-size:20px; }
+  .dining .calendar-grid > button,.dining .calendar-grid > i { min-height:51px; }
+  .dining .calendar-grid > button > span { font-size:11px; letter-spacing:-.4px; }
+  .meal-options button { font-size:12px; }
+}
